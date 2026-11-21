@@ -82,6 +82,30 @@ struct ContentView: View {
                     }
                 }
 
+                // 同时写入两个特征
+                LazyVGrid(columns: columns, spacing: 12) {
+                    Button {
+                        ble.writeBoth(0x01)
+                    } label: {
+                        Text("IO7 + IO8 同时写 0x01")
+                            .font(.system(.title3, design: .monospaced))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+
+                    Button {
+                        ble.writeBoth(0x00)
+                    } label: {
+                        Text("IO7 + IO8 同时写 0x00")
+                            .font(.system(.title3, design: .monospaced))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+                .disabled(!(ble.f001Ready || ble.f002Ready))
+
                 Text(ble.statusMessage)
                     .font(.caption)
                     .foregroundColor(.secondary)

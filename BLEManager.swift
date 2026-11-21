@@ -72,6 +72,26 @@ final class BLEManager: NSObject, ObservableObject {
     func writeF001(_ value: UInt8) { write(to: charF001, value: value, label: "F001（IO8）") }
     func writeF002(_ value: UInt8) { write(to: charF002, value: value, label: "F002（IO7）") }
 
+    /// 同时向 F001 和 F002 写入同一个值
+    func writeBoth(_ value: UInt8) {
+        guard let peripheral, charF001 != nil || charF002 != nil else {
+            statusMessage = "错误：特征尚未发现"
+            return
+        }
+        let hex = String(value, radix: 16, uppercase: true)
+        if let c = charF001 {
+            let type: CBCharacteristicWriteType =
+                c.properties.contains(.write) ? .withResponse : .withoutResponse
+            peripheral.writeValue(Data([value]), for: c, type: type)
+        }
+        if let c = charF002 {
+            let type: CBCharacteristicWriteType =
+                c.properties.contains(.write) ? .withResponse : .withoutResponse
+            peripheral.writeValue(Data([value]), for: c, type: type)
+        }
+        statusMessage = "已同时向 F001（IO8）和 F002（IO7）写入 0x\(hex)"
+    }
+
     private func write(to characteristic: CBCharacteristic?, value: UInt8, label: String) {
         guard let peripheral, let characteristic else {
             statusMessage = "错误：特征 \(label) 尚未发现"

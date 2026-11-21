@@ -14,6 +14,8 @@ macOS 蓝牙 BLE 控制应用（SwiftUI + CoreBluetooth），用于扫描、连�
 | IO8 (F001) 写 0x00 | F001 | IO8 | 0x00 |
 | IO7 (F002) 写 0x01 | F002 | IO7 | 0x01 |
 | IO7 (F002) 写 0x00 | F002 | IO7 | 0x00 |
+| IO7 + IO8 同时写 0x01 | F001 + F002 | IO7、IO8 | 0x01 |
+| IO7 + IO8 同时写 0x00 | F001 + F002 | IO7、IO8 | 0x00 |
 
 ## 构建与运行
 
