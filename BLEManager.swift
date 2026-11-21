@@ -19,9 +19,20 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var connectedName: String?
     @Published var f001Ready = false
     @Published var f002Ready = false
+    @Published var isLooping = false
+
+    /// 循环模式
+    enum LoopMode {
+        /// 交替：F001=1/F002=0 ↔ F001=0/F002=1
+        case alternate
+        /// 同闪：同时 1 ↔ 同时 0
+        case blink
+    }
 
     /// 当前已连接设备的标识（供 UI 显示选中状态）
     var connectedPeripheralID: UUID? { peripheral?.identifier }
+
+    private var loopTask: Task<Void, Never>?
 
     // MARK: - 私有
     private var central: CBCentralManager!
@@ -92,6 +103,50 @@ final class BLEManager: NSObject, ObservableObject {
         statusMessage = "已同时向 F001（IO8）和 F002（IO7）写入 0x\(hex)"
     }
 
+    // MARK: - 循环写入
+    func startLoop(_ mode: LoopMode) {
+        guard !isLooping else { return }
+        guard charF001 != nil || charF002 != nil else {
+            statusMessage = "错误：特征尚未发现"
+            return
+        }
+        isLooping = true
+        loopTask = Task { @MainActor in
+            var phase1 = true // true = 第一阶段
+            while !Task.isCancelled {
+                switch mode {
+                case .alternate:
+                    // 交替：F001 与 F002 相反
+                    writeRaw(to: charF001, value: phase1 ? 0x01 : 0x00)
+                    writeRaw(to: charF002, value: phase1 ? 0x00 : 0x01)
+                    statusMessage = "循环中（交替）：F001=\(phase1 ? 1 : 0) F002=\(phase1 ? 0 : 1)"
+                case .blink:
+                    // 同闪：同时 1 / 同时 0
+                    writeRaw(to: charF001, value: phase1 ? 0x01 : 0x00)
+                    writeRaw(to: charF002, value: phase1 ? 0x01 : 0x00)
+                    statusMessage = "循环中（同闪）：F001、F002 同时 = \(phase1 ? 1 : 0)"
+                }
+                phase1.toggle()
+                try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 秒
+            }
+        }
+    }
+
+    func stopLoop() {
+        loopTask?.cancel()
+        loopTask = nil
+        isLooping = false
+        statusMessage = "循环已停止"
+    }
+
+    /// 循环内部使用的静默写入（不刷状态栏）
+    private func writeRaw(to characteristic: CBCharacteristic?, value: UInt8) {
+        guard let peripheral, let characteristic else { return }
+        let type: CBCharacteristicWriteType =
+            characteristic.properties.contains(.write) ? .withResponse : .withoutResponse
+        peripheral.writeValue(Data([value]), for: characteristic, type: type)
+    }
+
     private func write(to characteristic: CBCharacteristic?, value: UInt8, label: String) {
         guard let peripheral, let characteristic else {
             statusMessage = "错误：特征 \(label) 尚未发现"
@@ -107,6 +162,7 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func resetConnectionState() {
+        stopLoop()
         peripheral = nil
         charF001 = nil
         charF002 = nil

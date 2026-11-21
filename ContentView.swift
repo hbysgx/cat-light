@@ -106,6 +106,38 @@ struct ContentView: View {
                 }
                 .disabled(!(ble.f001Ready || ble.f002Ready))
 
+                // 循环模式
+                HStack(spacing: 12) {
+                    Button {
+                        ble.startLoop(.alternate)
+                    } label: {
+                        Label("交替循环", systemImage: "arrow.left.arrow.right")
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(ble.isLooping || !(ble.f001Ready || ble.f002Ready))
+
+                    Button {
+                        ble.startLoop(.blink)
+                    } label: {
+                        Label("同闪循环", systemImage: "lightbulb")
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(ble.isLooping || !(ble.f001Ready || ble.f002Ready))
+
+                    if ble.isLooping {
+                        Button {
+                            ble.stopLoop()
+                        } label: {
+                            Label("停止", systemImage: "stop.fill")
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                    }
+                }
+
                 Text(ble.statusMessage)
                     .font(.caption)
                     .foregroundColor(.secondary)
