@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var ble = BLEManager()
+    @ObservedObject var ble: BLEManager
+    let manualEnabled: Bool
+    let onManualWrite: () -> Void
 
     let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
@@ -15,6 +17,7 @@ struct ContentView: View {
                         ble.toggleScan()
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!ble.bluetoothReady)
 
                     Spacer()
 
@@ -29,10 +32,9 @@ struct ContentView: View {
                 .padding(.horizontal)
 
                 if ble.devices.isEmpty {
-                    Spacer()
                     Text(ble.isScanning ? "正在搜索设备…" : "暂无设备，点击「开始扫描」")
                         .foregroundColor(.secondary)
-                    Spacer()
+                        .frame(height: 38)
                 } else {
                     List(ble.devices) { device in
                         Button {
@@ -55,9 +57,9 @@ struct ContentView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    .frame(height: CGFloat(min(ble.devices.count, 5)) * 34)
                 }
             }
-            .frame(maxHeight: .infinity)
 
             Divider()
 
@@ -68,47 +70,22 @@ struct ContentView: View {
                     .padding(.top, 8)
 
                 LazyVGrid(columns: columns, spacing: 12) {
-                    writeButton(title: "IO8 (F001) 写 0x01", color: .green) {
-                        ble.writeF001(0x01)
-                    }
-                    writeButton(title: "IO8 (F001) 写 0x00", color: .red) {
-                        ble.writeF001(0x00)
-                    }
-                    writeButton(title: "IO7 (F002) 写 0x01", color: .green) {
-                        ble.writeF002(0x01)
-                    }
-                    writeButton(title: "IO7 (F002) 写 0x00", color: .red) {
-                        ble.writeF002(0x00)
-                    }
+                    writeButton(channel: "IO8 (F001)", level: .on, action: ble.writeF001)
+                    writeButton(channel: "IO8 (F001)", level: .off, action: ble.writeF001)
+                    writeButton(channel: "IO7 (F002)", level: .on, action: ble.writeF002)
+                    writeButton(channel: "IO7 (F002)", level: .off, action: ble.writeF002)
                 }
 
                 // 同时写入两个特征
                 LazyVGrid(columns: columns, spacing: 12) {
-                    Button {
-                        ble.writeBoth(0x01)
-                    } label: {
-                        Text("IO7 + IO8 同时写 0x01")
-                            .font(.system(.title3, design: .monospaced))
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-
-                    Button {
-                        ble.writeBoth(0x00)
-                    } label: {
-                        Text("IO7 + IO8 同时写 0x00")
-                            .font(.system(.title3, design: .monospaced))
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    writeButton(channel: "IO7 + IO8", level: .on, action: ble.writeBoth)
+                    writeButton(channel: "IO7 + IO8", level: .off, action: ble.writeBoth)
                 }
-                .disabled(!(ble.f001Ready || ble.f002Ready))
 
                 // 循环模式
                 HStack(spacing: 12) {
                     Button {
+                        onManualWrite()
                         ble.startLoop(.alternate)
                     } label: {
                         Label("交替循环", systemImage: "arrow.left.arrow.right")
@@ -118,6 +95,7 @@ struct ContentView: View {
                     .disabled(ble.isLooping || !(ble.f001Ready || ble.f002Ready))
 
                     Button {
+                        onManualWrite()
                         ble.startLoop(.blink)
                     } label: {
                         Label("同闪循环", systemImage: "lightbulb")
@@ -138,25 +116,34 @@ struct ContentView: View {
                     }
                 }
 
-                Text(ble.statusMessage)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
-                    .padding(.bottom, 8)
             }
             .padding(.horizontal)
+            .disabled(!manualEnabled || ble.resettingLamp)
+
+            Text(ble.statusMessage)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(2)
+                .padding(.vertical, 8)
         }
-        .frame(minWidth: 420, minHeight: 560)
+        .frame(minWidth: 420)
     }
 
-    private func writeButton(title: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(.title3, design: .monospaced))
-                .frame(maxWidth: .infinity, minHeight: 52)
+    private func writeButton(channel: String, level: LampLevel, action: @escaping (UInt8) -> Void) -> some View {
+        Button {
+            onManualWrite()
+            action(level.rawValue)
+        } label: {
+            VStack(spacing: 3) {
+                Text(channel)
+                    .font(.system(.body, design: .monospaced))
+                Text(level == .on ? "点亮 · 0x00" : "熄灭 · 0x01")
+                    .font(.caption)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
         }
         .buttonStyle(.borderedProminent)
-        .tint(color)
+        .tint(level == .on ? .green : .red)
         .disabled(!(ble.f001Ready || ble.f002Ready)) // 特征发现后才可写
     }
 }
