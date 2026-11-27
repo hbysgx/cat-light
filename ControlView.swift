@@ -176,6 +176,30 @@ struct ControlView: View {
                 .foregroundStyle(.secondary)
             }
 
+            Section("亮灯策略（分钟）") {
+                HStack {
+                    Text("Agent 状态")
+                    Spacer()
+                    Text("常亮").frame(width: 82)
+                    Text("闪烁").frame(width: 82)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                ForEach(LampStatus.allCases, id: \.self) { status in
+                    HStack {
+                        LampDot(status: status, size: 8)
+                        Text(status.title)
+                        Spacer()
+                        timingField("常亮", status: status, blinking: false)
+                        timingField("闪烁", status: status, blinking: true)
+                    }
+                }
+                Text("填 0 跳过对应阶段。闪烁时每秒切换一次，结束后熄灯。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("蓝牙设备") {
                 HStack {
                     Text("蓝牙权限")
@@ -238,6 +262,25 @@ struct ControlView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func timingField(_ label: String, status: LampStatus, blinking: Bool) -> some View {
+        let binding = Binding<Int> {
+            let timing = model.lampTimings[status] ?? .defaults
+            return blinking ? timing.blinkingMinutes : timing.steadyMinutes
+        } set: { value in
+            let timing = model.lampTimings[status] ?? .defaults
+            model.setTiming(LampTiming(
+                steadyMinutes: blinking ? timing.steadyMinutes : value,
+                blinkingMinutes: blinking ? value : timing.blinkingMinutes
+            ), for: status)
+        }
+        return TextField("\(status.title)\(label)分钟", value: binding, format: .number.grouping(.never))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.center)
+            .monospacedDigit()
+            .frame(width: 82)
     }
 
     private var lanSettings: some View {

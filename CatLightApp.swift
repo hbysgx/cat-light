@@ -19,6 +19,7 @@ final class LampModel: ObservableObject {
         didSet {
             hasStartedFollowing = followAgents
             preview = nil
+            cancelAutomaticLamp()
             if lan.light != nil { lan.clearLight() } else { syncLamp() }
         }
     }
@@ -35,6 +36,9 @@ final class LampModel: ObservableObject {
     @Published private(set) var preview: LampStatus?
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var loginError = ""
+    @Published private(set) var lampTimings = Dictionary(uniqueKeysWithValues:
+        LampStatus.allCases.map { ($0, LampTiming.load(for: $0)) }
+    )
 
     let ble = BLEManager()
     let monitor = AgentMonitor()
@@ -42,21 +46,25 @@ final class LampModel: ObservableObject {
     private var subscriptions: Set<AnyCancellable> = []
     private var lastAgentStatus: LampStatus?
     private var hasStartedFollowing = false
+    private let clock = ContinuousClock()
+    private var automaticRun: (status: LampStatus, start: ContinuousClock.Instant)?
+    private var timingTask: Task<Void, Never>?
 
     init() {
         monitor.$status.sink { [weak self] status in
             guard let self else { return }
             let previous = lastAgentStatus
             if let status { lastAgentStatus = status }
-            guard followAgents, lan.light == nil, ble.startupResetComplete else { return }
+            guard followAgents, lan.light == nil, ble.startupResetComplete, let status else { return }
             if !hasStartedFollowing {
-                guard let status, let previous, status != previous else { return }
+                guard let previous, status != previous else { return }
                 hasStartedFollowing = true
             }
-            ble.setLamp(status, redOnF001: redOnF001)
+            if automaticRun?.status != status { follow(status) }
         }.store(in: &subscriptions)
         lan.$light.dropFirst().sink { [weak self] light in
             guard let self else { return }
+            cancelAutomaticLamp()
             if light == nil && followAgents {
                 hasStartedFollowing = true
                 if monitor.status == nil {
@@ -78,6 +86,13 @@ final class LampModel: ObservableObject {
     func beginManualControl() {
         preview = nil
         if lan.light != nil { lan.clearLight() } else { syncLamp() }
+    }
+
+    func setTiming(_ timing: LampTiming, for status: LampStatus) {
+        guard lampTimings[status] != timing else { return }
+        lampTimings[status] = timing
+        timing.save(for: status)
+        if automaticRun?.status == status { updateAutomaticLamp() }
     }
 
     func toggleLogin() {
@@ -111,18 +126,61 @@ final class LampModel: ObservableObject {
     }
 
     private func syncLamp(override light: LANLight?) {
-        if light == .off {
-            ble.turnLampOff()
+        if let light {
+            if light == .off {
+                ble.turnLampOff()
+            } else {
+                ble.setLamp(light.lampStatus, redOnF001: redOnF001)
+            }
+        } else if followAgents && hasStartedFollowing {
+            if let status = monitor.status {
+                follow(status)
+            } else if automaticRun != nil {
+                updateAutomaticLamp()
+            } else {
+                ble.setLamp(nil, redOnF001: redOnF001)
+            }
         } else {
-            let local = followAgents && hasStartedFollowing ? monitor.status : preview
-            ble.setLamp(light?.lampStatus ?? local, redOnF001: redOnF001)
+            ble.setLamp(preview, redOnF001: redOnF001)
         }
+    }
+
+    private func follow(_ status: LampStatus) {
+        if automaticRun?.status != status { automaticRun = (status, clock.now) }
+        updateAutomaticLamp()
+    }
+
+    private func updateAutomaticLamp() {
+        timingTask?.cancel()
+        timingTask = nil
+        guard let run = automaticRun else { return }
+        let timing = lampTimings[run.status] ?? .defaults
+        let step = timing.step(after: run.start.duration(to: clock.now))
+        if step.illuminated {
+            ble.setLamp(run.status, redOnF001: redOnF001)
+        } else {
+            ble.turnLampOff()
+        }
+        if let next = step.nextChange {
+            let deadline = run.start.advanced(by: next)
+            timingTask = Task { [weak self, clock] in
+                try? await clock.sleep(until: deadline)
+                if !Task.isCancelled { self?.updateAutomaticLamp() }
+            }
+        }
+    }
+
+    private func cancelAutomaticLamp() {
+        timingTask?.cancel()
+        timingTask = nil
+        automaticRun = nil
     }
 }
 
 @main
 @MainActor
-final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSToolbarDelegate {
+    private static let githubItem = NSToolbarItem.Identifier("github")
     private var model: LampModel!
     private var statusItem: NSStatusItem!
     private var panel: NSPanel?
@@ -188,6 +246,11 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = "cat-light"
             window.isReleasedWhenClosed = false
             window.minSize = NSSize(width: 490, height: 490)
+            let toolbar = NSToolbar(identifier: "cat-light-settings")
+            toolbar.delegate = self
+            toolbar.displayMode = .iconOnly
+            window.toolbar = toolbar
+            window.toolbarStyle = .unified
             window.contentView = NSHostingView(rootView: ControlView(
                 model: model, ble: model.ble, monitor: model.monitor, lan: model.lan
             ))
@@ -198,6 +261,34 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.refreshLogin()
         NSApplication.shared.activate(ignoringOtherApps: true)
         settings?.makeKeyAndOrderFront(nil)
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.githubItem]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.githubItem]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
+        guard identifier == Self.githubItem else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        let icon = Bundle.main.url(forResource: "github-mark", withExtension: "svg")
+            .flatMap { NSImage(contentsOf: $0) }
+        icon?.isTemplate = true
+        item.label = "GitHub"
+        item.toolTip = "在浏览器中打开 cat-light 的 GitHub 仓库"
+        item.image = icon ?? NSImage(systemSymbolName: "link", accessibilityDescription: "GitHub")
+        item.target = self
+        item.action = #selector(openGitHub)
+        return item
+    }
+
+    @objc private func openGitHub() {
+        guard let url = URL(string: "https://github.com/hbysgx/cat-light") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func togglePet() {

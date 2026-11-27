@@ -18,7 +18,7 @@ for arch in "${architectures[@]}"; do
     target="$arch-apple-macosx13.0"
     swiftc -module-cache-path "$output/module-cache" -target "$target" -O -o "$output/cat-light" \
         CatLightApp.swift DesktopPet.swift ControlView.swift ContentView.swift BLEManager.swift \
-        AgentMonitor.swift LANControl.swift HookConfiguration.swift AgentHook.swift
+        AgentMonitor.swift LANControl.swift HookConfiguration.swift AgentHook.swift LampTiming.swift
     swiftc -module-cache-path "$output/module-cache" -target "$target" -O -o "$output/agent-lamp-hook" \
         HookMain.swift AgentHook.swift
 done
@@ -33,6 +33,7 @@ else
     cp "$output/agent-lamp-hook" "$app/Contents/Resources/"
 fi
 cp Info.plist "$app/Contents/Info.plist"
+cp Resources/github-mark.svg Resources/octicons-LICENSE.txt "$app/Contents/Resources/"
 
 if [[ "${CAT_LIGHT_VERSION:-}" != "" ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $CAT_LIGHT_VERSION" "$app/Contents/Info.plist"
