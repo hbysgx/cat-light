@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum SettingsTab {
+enum SettingsTab: String {
     case lamp, hooks, lan, manual
 }
 
@@ -81,7 +81,7 @@ struct ControlView: View {
     @ObservedObject var ble: BLEManager
     @ObservedObject var monitor: AgentMonitor
     @ObservedObject var lan: LANControl
-    @State private var lanAddress = ""
+    @AppStorage("lanPreferredAddress") private var lanAddress = ""
     @State private var lanPortEntry = ""
     @State private var copiedPrompt = false
 
@@ -201,6 +201,13 @@ struct ControlView: View {
             }
 
             Section("蓝牙设备") {
+                Toggle("自动连接蓝牙", isOn: $ble.autoConnect)
+                LabeledContent("设备名称关键字") {
+                    TextField("设备名称关键字", text: $ble.deviceNameKeyword, prompt: Text("例如 MX-01P"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 180)
+                }
                 HStack {
                     Text("蓝牙权限")
                     Spacer()

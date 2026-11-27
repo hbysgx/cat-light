@@ -22,11 +22,23 @@ macOS 菜单栏应用，用于控制 MX-01P 蓝牙灯。桌面宠物只出现在
 
 支持 macOS 13 或更新版本，安装包同时支持 Apple Silicon 和 Intel。私有仓库需要已登录、有仓库读取权限的 GitHub CLI（`gh`）。
 
+先用 wget 下载脚本，再执行：
+
 ```bash
-gh api -H 'Accept: application/vnd.github.raw+json' repos/hbysgx/cat-light/contents/install.sh | bash
+wget -O install.sh https://raw.githubusercontent.com/hbysgx/cat-light/main/install.sh
+bash install.sh
 ```
 
-脚本从最新 GitHub Release 下载应用并验证 SHA-256，默认安装到 `~/Applications/cat-light.app`。已有下载的脚本可直接执行 `bash install.sh`。可用 `CAT_LIGHT_VERSION=v1.0.0` 指定版本，或用 `--no-launch` 安装后暂缓启动。
+私有仓库请改用 `gh` 下载脚本后执行：
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw+json' repos/hbysgx/cat-light/contents/install.sh > install.sh
+bash install.sh
+```
+
+脚本从最新 GitHub Release 下载应用并验证 SHA-256，默认安装到 `~/Applications/cat-light.app`。安装过程中会询问是否设置蓝牙设备名称关键字：选择 `y` 后输入关键字，扫描列表只显示名称包含该关键字的设备；输入留空可清除关键字。也可跳过询问，直接通过环境变量指定：`CAT_LIGHT_DEVICE_KEYWORD=关键字 bash install.sh`。
+
+可用 `CAT_LIGHT_VERSION=v1.0.0` 指定版本，或用 `--no-launch` 安装后暂缓启动。
 
 已有安装包和校验文件时，可从该目录直接安装。例如，在项目根目录执行 `CAT_LIGHT_ASSET_DIR=build/release bash install.sh`。
 
@@ -43,7 +55,9 @@ open build/cat-light.app
 
 「蓝牙权限设置…」会打开 macOS 的「隐私与安全性 → 蓝牙」，可在这里查看并允许 cat-light。如果本机已有可用的 Apple 代码签名证书，可通过 `CAT_LIGHT_SIGN_IDENTITY="证书名称或指纹" ./build.sh` 使用固定身份构建，便于 macOS 在重新构建后识别同一个应用。
 
-识别到两个可写特征后，应用会记住设备并在意外断连或下次启动时尝试重连。每次启动后的首次连接会向 F001 和 F002 分别写入 `0x01` 关灯。下一次 Agent 状态变化后，灯会恢复自动跟随。
+识别到两个可写特征后，应用会记住设备。开启「自动连接蓝牙」时，应用启动会扫描，蓝牙断开后每分钟重试一次，优先连接上次使用的设备。设置「设备名称关键字」后，扫描列表只显示名称包含该关键字的设备。上次设备未匹配时，扫描结束只有一台设备匹配就会自动连接。关键字留空时，应用只会自动重连上次使用的设备。
+
+设置会在退出或重启后恢复。每次启动后的首次连接会向 F001 和 F002 分别写入 `0x01` 关灯。下一次 Agent 状态变化后，灯会根据保存的自动跟随设置更新。
 
 默认 F001（IO8）接红色、F002（IO7）接绿色。可以在设置中互换红绿通道。点击三种状态可试灯，试完后重新打开「自动跟随 Agent」。原来的单通道、双通道和循环控制仍可在「手动调试」中使用。「登录时启动」由系统登录项管理。
 

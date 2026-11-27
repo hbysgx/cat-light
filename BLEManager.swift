@@ -21,9 +21,39 @@ final class BLEManager: NSObject, ObservableObject {
     // MARK: - UI 状态
     @Published private(set) var bluetoothReady = false
     @Published private(set) var authorization = CBManager.authorization
-    @Published var isScanning = false
+    @Published private(set) var isScanning = false
+    @Published var autoConnect = UserDefaults.standard.object(forKey: "bluetoothAutoConnect") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(autoConnect, forKey: "bluetoothAutoConnect")
+            if autoConnect {
+                restartAutomaticScanIfIdle()
+            } else {
+                reconnectTask?.cancel()
+                reconnectTask = nil
+                if scanMode == .automatic {
+                    stopScan()
+                    statusMessage = "已停止自动扫描"
+                }
+                if automaticConnection {
+                    cancelConnection()
+                    statusMessage = "已停止自动连接"
+                }
+                updateScanDeadline()
+            }
+        }
+    }
+    @Published var deviceNameKeyword = UserDefaults.standard.string(forKey: "bluetoothDeviceNameKeyword") ?? "" {
+        didSet {
+            UserDefaults.standard.set(deviceNameKeyword, forKey: "bluetoothDeviceNameKeyword")
+            if isScanning {
+                updateScanDeadline()
+            } else if reconnectTask == nil {
+                restartAutomaticScanIfIdle()
+            }
+        }
+    }
     @Published var statusMessage = "就绪（未连接）"
-    @Published var devices: [DiscoveredDevice] = []
+    @Published private var discoveredDevices: [DiscoveredDevice] = []
     @Published var connectedName: String?
     @Published var f001Ready = false
     @Published var f002Ready = false
@@ -43,8 +73,27 @@ final class BLEManager: NSObject, ObservableObject {
 
     private var loopTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
-    private var reconnectScanID: UUID?
+    private var scanTask: Task<Void, Never>?
+    private var connectionTask: Task<Void, Never>?
+    private var scanMode: ScanMode?
+    private var lastDeviceSeen: CBPeripheral?
+    private var automaticConnection = false
+    private let clock = ContinuousClock()
+    private var nextAutomaticScan: ContinuousClock.Instant?
+    private enum ScanMode { case manual, automatic }
+
     private let savedDeviceKey = "statusLampPeripheral"
+    private var savedDeviceID: UUID? {
+        UserDefaults.standard.string(forKey: savedDeviceKey).flatMap(UUID.init(uuidString:))
+    }
+    private var keyword: String { deviceNameKeyword.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var devices: [DiscoveredDevice] {
+        let keyword = keyword
+        return keyword.isEmpty ? discoveredDevices : discoveredDevices.filter { $0.name.localizedStandardContains(keyword) }
+    }
+    private var canScanAutomatically: Bool {
+        autoConnect && bluetoothReady && peripheral == nil && (savedDeviceID != nil || !keyword.isEmpty)
+    }
     private var desiredOutput: (UInt8, UInt8)?
     private var waitingWrites: Set<CBUUID> = []
     @Published private var appliedOutput: [CBUUID: UInt8] = [:]
@@ -87,80 +136,139 @@ final class BLEManager: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: nil)
     }
 
-    // MARK: - 扫描
+    // MARK: - 扫描与连接
     func toggleScan() {
         guard bluetoothReady else { return }
         if isScanning {
-            isScanning = false
-            if reconnectScanID != nil {
-                statusMessage = "正在查找上次连接的设备…"
-                return
-            }
-            central.stopScan()
+            stopScan()
             statusMessage = connectedName.map { "已连接：\($0)" } ?? "扫描已停止"
+            scheduleReconnect()
         } else {
-            devices.removeAll()
-            startDeviceScan()
-            isScanning = true
-            statusMessage = "正在扫描 BLE 设备…"
+            startScan(.manual)
         }
     }
 
-    // MARK: - 连接
-    func connect(_ device: DiscoveredDevice) {
-        guard bluetoothReady, peripheral?.identifier != device.id else { return }
+    private func startScan(_ mode: ScanMode) {
         reconnectTask?.cancel()
         reconnectTask = nil
-        if let old = peripheral { central.cancelPeripheralConnection(old) }
-        resetConnectionState()
-        establishConnection(to: device.peripheral, name: device.name)
+        scanMode = mode
+        lastDeviceSeen = nil
+        discoveredDevices.removeAll()
+        if mode == .automatic {
+            nextAutomaticScan = clock.now.advanced(by: .seconds(60))
+        }
+        isScanning = true
+        statusMessage = mode == .automatic ? "正在自动扫描 BLE 设备…" : "正在扫描 BLE 设备…"
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        updateScanDeadline()
+    }
+
+    private func updateScanDeadline() {
+        guard scanMode == .automatic ||
+                (scanMode == .manual && autoConnect && !keyword.isEmpty && peripheral == nil) else {
+            scanTask?.cancel()
+            scanTask = nil
+            return
+        }
+        guard scanTask == nil else { return }
+        scanTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { self?.finishScan() }
+        }
+    }
+
+    private func stopScan() {
+        scanTask?.cancel()
+        scanTask = nil
+        scanMode = nil
+        lastDeviceSeen = nil
+        if isScanning {
+            if central.state == .poweredOn { central.stopScan() }
+            isScanning = false
+        }
+    }
+
+    private func finishScan() {
+        let mode = scanMode
+        let previous = lastDeviceSeen
+        let matches = devices
+        let keyword = keyword
+        stopScan()
+        if autoConnect, peripheral == nil {
+            if mode == .automatic, let previous,
+               keyword.isEmpty || matches.contains(where: { $0.id == previous.identifier }) {
+                let name = matches.first(where: { $0.id == previous.identifier })?.name
+                establishConnection(to: previous, name: name ?? previous.name ?? "上次连接的设备", automatic: true)
+                return
+            }
+            if !keyword.isEmpty, matches.count == 1, let device = matches.first {
+                establishConnection(to: device.peripheral, name: device.name, automatic: true)
+                return
+            }
+        }
+        statusMessage = matches.isEmpty ? "扫描结束，未找到设备" : "扫描结束，找到 \(matches.count) 台设备"
+        scheduleReconnect()
+    }
+
+    func connect(_ device: DiscoveredDevice) {
+        guard bluetoothReady, peripheral?.identifier != device.id else { return }
+        cancelConnection()
+        establishConnection(to: device.peripheral, name: device.name, automatic: false)
     }
 
     func disconnect() {
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        UserDefaults.standard.removeObject(forKey: savedDeviceKey)
-        if reconnectScanID != nil, !isScanning { central.stopScan() }
-        reconnectScanID = nil
-        if let peripheral { central.cancelPeripheralConnection(peripheral) }
-        resetConnectionState()
+        stopScan()
+        cancelConnection()
         statusMessage = "设备已断开"
+        scheduleReconnect(afterDisconnect: true)
     }
 
-    private func establishConnection(to device: CBPeripheral, name: String) {
-        central.stopScan()
-        isScanning = false
-        reconnectScanID = nil
+    private func establishConnection(to device: CBPeripheral, name: String, automatic: Bool) {
+        stopScan()
+        reconnectTask?.cancel()
+        reconnectTask = nil
         peripheral = device
+        automaticConnection = automatic
         device.delegate = self
         statusMessage = "正在连接 \(name)…"
         central.connect(device, options: nil)
-    }
-
-    private func reconnect() {
-        guard bluetoothReady, peripheral == nil,
-              let stored = UserDefaults.standard.string(forKey: savedDeviceKey),
-              let id = UUID(uuidString: stored) else { return }
-        if let device = central.retrievePeripherals(withIdentifiers: [id]).first {
-            establishConnection(to: device, name: device.name ?? "状态灯")
-        } else {
-            reconnectScanID = id
-            if !isScanning { statusMessage = "正在查找上次连接的设备…" }
-            startDeviceScan()
+        connectionTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard let self, !Task.isCancelled else { return }
+            let fromScan = automaticConnection
+            cancelConnection()
+            statusMessage = "连接 \(name) 超时"
+            scheduleReconnect(afterDisconnect: !fromScan)
         }
     }
 
-    private func startDeviceScan() {
-        if !central.isScanning {
-            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-        }
+    private func cancelConnection() {
+        let previous = peripheral
+        resetConnectionState()
+        if let previous { central.cancelPeripheralConnection(previous) }
     }
 
-    private func scheduleReconnect() {
+    private func restartAutomaticScanIfIdle() {
+        guard canScanAutomatically, !isScanning else {
+            updateScanDeadline()
+            return
+        }
+        startScan(.automatic)
+    }
+
+    private func scheduleReconnect(afterDisconnect: Bool = false) {
         reconnectTask?.cancel()
-        reconnectTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { self?.reconnect() }
+        reconnectTask = nil
+        let now = clock.now
+        if afterDisconnect || nextAutomaticScan == nil {
+            nextAutomaticScan = now.advanced(by: .seconds(60))
+        }
+        guard canScanAutomatically, !isScanning, let nextAutomaticScan else { return }
+        reconnectTask = Task { [weak self, clock] in
+            try? await clock.sleep(until: nextAutomaticScan)
+            guard let self, !Task.isCancelled else { return }
+            reconnectTask = nil
+            restartAutomaticScanIfIdle()
         }
     }
 
@@ -309,6 +417,9 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func resetConnectionState() {
+        connectionTask?.cancel()
+        connectionTask = nil
+        automaticConnection = false
         stopLoop()
         peripheral = nil
         writeRetry?.cancel()
@@ -333,13 +444,15 @@ extension BLEManager: CBCentralManagerDelegate {
             bluetoothReady = central.state == .poweredOn
             if !bluetoothReady {
                 resetConnectionState()
-                isScanning = false
-                reconnectScanID = nil
+                stopScan()
+                reconnectTask?.cancel()
+                reconnectTask = nil
+                nextAutomaticScan = nil
             }
             switch central.state {
             case .poweredOn:
                 statusMessage = "蓝牙已开启，点击「开始扫描」"
-                reconnect()
+                restartAutomaticScanIfIdle()
             case .poweredOff:
                 self.statusMessage = "蓝牙已关闭，请打开蓝牙"
             case .unauthorized:
@@ -355,22 +468,19 @@ extension BLEManager: CBCentralManagerDelegate {
                                     advertisementData: [String: Any],
                                     rssi RSSI: NSNumber) {
         Task { @MainActor in
-            if peripheral.identifier == reconnectScanID {
-                establishConnection(to: peripheral, name: peripheral.name ?? "状态灯")
-                return
-            }
             guard isScanning else { return }
+            if peripheral.identifier == savedDeviceID { lastDeviceSeen = peripheral }
             let names = [advertisementData[CBAdvertisementDataLocalNameKey] as? String, peripheral.name]
             guard let name = names.compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) })
                 .first(where: { !["", "unknown", "unknown device", "未知设备"].contains($0.lowercased()) })
             else { return }
-            if let index = devices.firstIndex(where: { $0.peripheral.identifier == peripheral.identifier }) {
-                devices[index].rssi = RSSI.intValue
-                devices[index].name = name
+            if let index = discoveredDevices.firstIndex(where: { $0.peripheral.identifier == peripheral.identifier }) {
+                discoveredDevices[index].rssi = RSSI.intValue
+                discoveredDevices[index].name = name
             } else {
-                devices.append(DiscoveredDevice(peripheral: peripheral, name: name, rssi: RSSI.intValue))
-                devices.sort { $0.rssi > $1.rssi } // 信号强的排前面
+                discoveredDevices.append(DiscoveredDevice(peripheral: peripheral, name: name, rssi: RSSI.intValue))
             }
+            discoveredDevices.sort { $0.rssi > $1.rssi }
         }
     }
 
@@ -378,6 +488,10 @@ extension BLEManager: CBCentralManagerDelegate {
                                     didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
             guard self.peripheral === peripheral, peripheral.state == .connected else { return }
+            if !automaticConnection {
+                connectionTask?.cancel()
+                connectionTask = nil
+            }
             let name = peripheral.name ?? "已连接设备"
             connectedName = name
             statusMessage = "已连接：\(name)，正在发现服务…"
@@ -394,9 +508,10 @@ extension BLEManager: CBCentralManagerDelegate {
                                     error: Error?) {
         Task { @MainActor in
             guard self.peripheral === peripheral else { return }
+            let fromScan = automaticConnection
             resetConnectionState()
             statusMessage = "连接失败：\(error?.localizedDescription ?? "未知错误")"
-            scheduleReconnect()
+            scheduleReconnect(afterDisconnect: !fromScan)
         }
     }
 
@@ -406,8 +521,9 @@ extension BLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             guard self.peripheral === peripheral else { return }
             resetConnectionState()
+            updateScanDeadline()
             statusMessage = error.map { "连接断开：\($0.localizedDescription)" } ?? "设备已断开"
-            scheduleReconnect()
+            scheduleReconnect(afterDisconnect: true)
         }
     }
 }
@@ -447,6 +563,9 @@ extension BLEManager: CBPeripheralDelegate {
                 }
             }
             if lampReady {
+                connectionTask?.cancel()
+                connectionTask = nil
+                automaticConnection = false
                 UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedDeviceKey)
             }
             statusMessage = "已连接：\(connectedName ?? "") — F001\(f001Ready ? "✓" : "✗") F002\(f002Ready ? "✓" : "✗")"

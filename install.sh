@@ -81,4 +81,34 @@ fi
 mv "$app" "$destination"
 
 echo "已安装：$destination"
+
+# 蓝牙设备名称关键字：写入应用偏好，用于扫描过滤
+bundle_id="com.example.BLEControl"
+if [[ -n "${CAT_LIGHT_DEVICE_KEYWORD:-}" ]]; then
+    defaults write "$bundle_id" bluetoothDeviceNameKeyword "$CAT_LIGHT_DEVICE_KEYWORD"
+    echo "已设置蓝牙名称关键字：$CAT_LIGHT_DEVICE_KEYWORD"
+elif { exec 9</dev/tty; } 2>/dev/null; then
+    current_keyword="$(defaults read "$bundle_id" bluetoothDeviceNameKeyword 2>/dev/null || true)"
+    if [[ -n "$current_keyword" ]]; then
+        echo "当前蓝牙名称关键字：$current_keyword"
+    fi
+    printf '是否设置蓝牙设备名称关键字？设置后扫描列表只显示名称包含该关键字的设备。[y/N] '
+    read -r answer <&9 || answer=""
+    if [[ "$answer" =~ ^[Yy]$ ]]; then
+        printf '请输入关键字（留空表示清除，显示全部设备）：'
+        read -r keyword <&9 || keyword=""
+        keyword="$(echo "$keyword" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        if [[ -n "$keyword" ]]; then
+            defaults write "$bundle_id" bluetoothDeviceNameKeyword "$keyword"
+            echo "已设置关键字：$keyword"
+        else
+            defaults delete "$bundle_id" bluetoothDeviceNameKeyword 2>/dev/null || true
+            echo "已清除关键字，扫描将显示全部设备。"
+        fi
+    fi
+    exec 9<&-
+else
+    echo "未检测到交互终端，跳过关键字设置（可稍后通过 CAT_LIGHT_DEVICE_KEYWORD=关键字 重新运行，或在应用「状态灯」设置中修改）。"
+fi
+
 if "$launch"; then open "$destination"; fi

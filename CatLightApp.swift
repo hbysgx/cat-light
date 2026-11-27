@@ -15,8 +15,9 @@ extension LampStatus {
 
 @MainActor
 final class LampModel: ObservableObject {
-    @Published var followAgents = true {
+    @Published var followAgents = UserDefaults.standard.object(forKey: "followAgents") as? Bool ?? true {
         didSet {
+            UserDefaults.standard.set(followAgents, forKey: "followAgents")
             hasStartedFollowing = followAgents
             preview = nil
             cancelAutomaticLamp()
@@ -32,7 +33,10 @@ final class LampModel: ObservableObject {
     @Published var showDesktopPet = !UserDefaults.standard.bool(forKey: "hideDesktopWidget") {
         didSet { UserDefaults.standard.set(!showDesktopPet, forKey: "hideDesktopWidget") }
     }
-    @Published var selectedSettingsTab = SettingsTab.lamp
+    @Published var selectedSettingsTab = UserDefaults.standard.string(forKey: "settingsTab")
+        .flatMap(SettingsTab.init(rawValue:)) ?? .lamp {
+        didSet { UserDefaults.standard.set(selectedSettingsTab.rawValue, forKey: "settingsTab") }
+    }
     @Published private(set) var preview: LampStatus?
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var loginError = ""
