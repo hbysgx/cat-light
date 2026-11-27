@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>cat-light</string>
+	<string>状态灯</string>
 	<key>CFBundleExecutable</key>
 	<string>cat-light</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.example.BLEControl</string>
+	<string>io.github.hbysgx.cat-light</string>
 	<key>CFBundleName</key>
 	<string>cat-light</string>
 	<key>CFBundlePackageType</key>

@@ -64,7 +64,7 @@ fi
 ditto -x -k "$work/$asset" "$work"
 app="$work/cat-light.app"
 codesign --verify --deep --strict "$app"
-if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" != "com.example.BLEControl" ||
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" != "io.github.hbysgx.cat-light" ||
       "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" != "cat-light" ]]; then
     echo "安装包不包含预期的 cat-light 应用。" >&2
     exit 1
@@ -72,7 +72,7 @@ fi
 
 if [[ -e "$destination" || -L "$destination" ]]; then
     if [[ -L "$destination" || ! -d "$destination" ||
-          "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$destination/Contents/Info.plist" 2>/dev/null || true)" != "com.example.BLEControl" ]]; then
+          ! " com.example.BLEControl io.github.hbysgx.cat-light " =~ " $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$destination/Contents/Info.plist" 2>/dev/null || echo none) " ]]; then
         echo "安装位置已有其他文件：$destination" >&2
         exit 1
     fi
@@ -83,7 +83,7 @@ mv "$app" "$destination"
 echo "已安装：$destination"
 
 # 蓝牙设备名称关键字：写入应用偏好，用于扫描过滤
-bundle_id="com.example.BLEControl"
+bundle_id="io.github.hbysgx.cat-light"
 if [[ -n "${CAT_LIGHT_DEVICE_KEYWORD:-}" ]]; then
     defaults write "$bundle_id" bluetoothDeviceNameKeyword "$CAT_LIGHT_DEVICE_KEYWORD"
     echo "已设置蓝牙名称关键字：$CAT_LIGHT_DEVICE_KEYWORD"

@@ -193,12 +193,25 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
     private var subscriptions: Set<AnyCancellable> = []
 
     static func main() {
+        migrateLegacyDefaults()
         let app = NSApplication.shared
         let delegate = CatLightApp()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         app.run()
         withExtendedLifetime(delegate) {}
+    }
+
+    /// 从旧 Bundle ID（com.example.BLEControl）迁移偏好设置，仅执行一次
+    private static func migrateLegacyDefaults() {
+        let oldID = "com.example.BLEControl"
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "migratedLegacyDefaults") == nil,
+              let legacy = UserDefaults(suiteName: oldID)?.persistentDomain(forName: oldID) else { return }
+        for (key, value) in legacy where defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+        defaults.set(true, forKey: "migratedLegacyDefaults")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
