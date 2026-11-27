@@ -15,9 +15,11 @@ extension LampStatus {
 
 @MainActor
 final class LampModel: ObservableObject {
-    @Published var followAgents = UserDefaults.standard.object(forKey: "followAgents") as? Bool ?? true {
+    /// 跟随状态不持久化：启动时若任一 Agent 已配置 Hook 则自动进入跟随
+    @Published var followAgents = HookAgent.allCases.contains {
+        HookConfiguration().state(of: $0) == .installed
+    } {
         didSet {
-            UserDefaults.standard.set(followAgents, forKey: "followAgents")
             hasStartedFollowing = followAgents
             preview = nil
             cancelAutomaticLamp()
