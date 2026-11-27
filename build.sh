@@ -33,7 +33,7 @@ else
     cp "$output/agent-lamp-hook" "$app/Contents/Resources/"
 fi
 cp Info.plist "$app/Contents/Info.plist"
-cp Resources/github-mark.svg Resources/octicons-LICENSE.txt "$app/Contents/Resources/"
+cp Resources/github-mark.svg Resources/octicons-LICENSE.txt Resources/AppIcon.icns "$app/Contents/Resources/"
 
 if [[ "${CAT_LIGHT_VERSION:-}" != "" ]]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $CAT_LIGHT_VERSION" "$app/Contents/Info.plist"

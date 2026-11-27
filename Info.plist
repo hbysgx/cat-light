@@ -2,29 +2,31 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.example.BLEControl</string>
-    <key>CFBundleName</key>
-    <string>cat-light</string>
-    <key>CFBundleExecutable</key>
-    <string>cat-light</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>CFBundleDisplayName</key>
-    <string>cat-light</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>本应用需要蓝牙权限来扫描并连接 BLE 设备</string>
-    <key>NSBluetoothPeripheralUsageDescription</key>
-    <string>本应用需要蓝牙权限来扫描并连接 BLE 设备</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>开启局域网控制后，本应用可接收局域网内 Agent 的状态并控制状态灯。</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+	<key>CFBundleDisplayName</key>
+	<string>cat-light</string>
+	<key>CFBundleExecutable</key>
+	<string>cat-light</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.BLEControl</string>
+	<key>CFBundleName</key>
+	<string>cat-light</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>本应用需要蓝牙权限来扫描并连接 BLE 设备</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>本应用需要蓝牙权限来扫描并连接 BLE 设备</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>开启局域网控制后，本应用可接收局域网内 Agent 的状态并控制状态灯。</string>
 </dict>
 </plist>
