@@ -16,7 +16,8 @@ struct DiscoveredDevice: Identifiable {
 }
 
 @MainActor
-final class BLEManager: NSObject, ObservableObject {
+/// MX-01P 蓝牙灯模块：BLE 传输 + LampModule 指令适配
+final class BLEManager: NSObject, ObservableObject, LampModule {
 
     // MARK: - UI 状态
     @Published private(set) var bluetoothReady = false
@@ -104,10 +105,10 @@ final class BLEManager: NSObject, ObservableObject {
     var lampReady: Bool { f001Ready && f002Ready }
     var resettingLamp: Bool { lampReady && !startupResetComplete }
 
-    func outputStatus(redOnF001: Bool) -> LampStatus? {
+    func outputStatus(redOnFirstChannel: Bool) -> LampStatus? {
         let f001On = appliedOutput[CBUUID(string: "F001")] == LampLevel.on.rawValue
         let f002On = appliedOutput[CBUUID(string: "F002")] == LampLevel.on.rawValue
-        return switch (redOnF001 ? f001On : f002On, redOnF001 ? f002On : f001On) {
+        return switch (redOnFirstChannel ? f001On : f002On, redOnFirstChannel ? f002On : f001On) {
         case (false, false): nil
         case (true, false): .idle
         case (false, true): .working
@@ -272,10 +273,18 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
-    func setLamp(_ status: LampStatus?, redOnF001: Bool) {
-        // Send both ON commands when entering the mixed-color state.
-        waitingWrites = status == .waiting ? [CBUUID(string: "F001"), CBUUID(string: "F002")] : []
-        guard let status else {
+    // MARK: - MX-01P 指令适配（LampModule 实现）
+    //
+    // MX-01P 模块的指令知识全部集中在这里：
+    //   - 通道地址：F001（IO8）、F002（IO7）
+    //   - 电平语义：共阳接法，0x00 点亮、0x01 熄灭（LampLevel）
+    //   - 通道映射：redOnFirstChannel 决定红色接在第一还是第二通道
+    // 换模块时新写一个 LampModule 实现，本节逻辑不需要被复用。
+
+    func setLamp(_ command: LampCommand?, redOnFirstChannel: Bool) {
+        // 混色时两个通道都要重发，确保同时点亮
+        waitingWrites = command == .mixed ? [CBUUID(string: "F001"), CBUUID(string: "F002")] : []
+        guard let command else {
             desiredOutput = nil
             guard startupResetComplete else { return }
             writeRetry?.cancel()
@@ -283,9 +292,9 @@ final class BLEManager: NSObject, ObservableObject {
             return
         }
         if isLooping { stopLoop() }
-        let red = (status == .working ? LampLevel.off : .on).rawValue
-        let green = (status == .idle ? LampLevel.off : .on).rawValue
-        desiredOutput = redOnF001 ? (red, green) : (green, red)
+        let red = (command.red ? LampLevel.on : .off).rawValue
+        let green = (command.green ? LampLevel.on : .off).rawValue
+        desiredOutput = redOnFirstChannel ? (red, green) : (green, red)
         flushLamp()
     }
 

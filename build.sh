@@ -18,7 +18,7 @@ for arch in "${architectures[@]}"; do
     target="$arch-apple-macosx13.0"
     swiftc -module-cache-path "$output/module-cache" -target "$target" -O -o "$output/cat-light" \
         CatLightApp.swift DesktopPet.swift ControlView.swift ContentView.swift BLEManager.swift \
-        AgentMonitor.swift LANControl.swift HookConfiguration.swift AgentHook.swift LampTiming.swift
+        AgentMonitor.swift LANControl.swift HookConfiguration.swift AgentHook.swift LampTiming.swift LampModule.swift
     swiftc -module-cache-path "$output/module-cache" -target "$target" -O -o "$output/agent-lamp-hook" \
         HookMain.swift AgentHook.swift
 done

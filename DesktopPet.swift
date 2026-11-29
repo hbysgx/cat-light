@@ -45,7 +45,7 @@ struct DesktopPet: View {
     let showSettings: () -> Void
 
     private var appearance: PetAppearance {
-        let status = ble.outputStatus(redOnF001: model.redOnF001)
+        let status = ble.outputStatus(redOnFirstChannel: model.redOnF001)
         return PetAppearance(connected: ble.lampReady, status: ble.resettingLamp ? nil : status)
     }
 

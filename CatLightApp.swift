@@ -47,6 +47,8 @@ final class LampModel: ObservableObject {
     )
 
     let ble = BLEManager()
+    /// 灯控模块抽象：换硬件时替换为新的 LampModule 实现
+    private var lamp: any LampModule { ble }
     let monitor = AgentMonitor()
     let lan = LANControl()
     private var subscriptions: Set<AnyCancellable> = []
@@ -74,7 +76,7 @@ final class LampModel: ObservableObject {
             if light == nil && followAgents {
                 hasStartedFollowing = true
                 if monitor.status == nil {
-                    ble.turnLampOff()
+                    lamp.turnLampOff()
                     return
                 }
             }
@@ -134,9 +136,9 @@ final class LampModel: ObservableObject {
     private func syncLamp(override light: LANLight?) {
         if let light {
             if light == .off {
-                ble.turnLampOff()
+                lamp.turnLampOff()
             } else {
-                ble.setLamp(light.lampStatus, redOnF001: redOnF001)
+                lamp.setLamp(light.lampStatus.map(LampCommand.init), redOnFirstChannel: redOnF001)
             }
         } else if followAgents && hasStartedFollowing {
             if let status = monitor.status {
@@ -144,10 +146,10 @@ final class LampModel: ObservableObject {
             } else if automaticRun != nil {
                 updateAutomaticLamp()
             } else {
-                ble.setLamp(nil, redOnF001: redOnF001)
+                lamp.setLamp(nil, redOnFirstChannel: redOnF001)
             }
         } else {
-            ble.setLamp(preview, redOnF001: redOnF001)
+            lamp.setLamp(preview.map(LampCommand.init), redOnFirstChannel: redOnF001)
         }
     }
 
@@ -163,9 +165,9 @@ final class LampModel: ObservableObject {
         let timing = lampTimings[run.status] ?? .defaults
         let step = timing.step(after: run.start.duration(to: clock.now))
         if step.illuminated {
-            ble.setLamp(run.status, redOnF001: redOnF001)
+            lamp.setLamp(LampCommand(status: run.status), redOnFirstChannel: redOnF001)
         } else {
-            ble.turnLampOff()
+            lamp.turnLampOff()
         }
         if let next = step.nextChange {
             let deadline = run.start.advanced(by: next)
