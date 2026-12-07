@@ -38,7 +38,7 @@ struct ContentView: View {
                 } else {
                     List(ble.devices) { device in
                         Button {
-                            ble.connect(device)
+                            ble.connect(device, forDebugging: true)
                         } label: {
                             HStack {
                                 Image(systemName: "dot.radiowaves.left.and.right")

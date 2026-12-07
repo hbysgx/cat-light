@@ -63,7 +63,7 @@ final class LampModel: ObservableObject {
             guard let self else { return }
             let previous = lastAgentStatus
             if let status { lastAgentStatus = status }
-            guard followAgents, lan.light == nil, ble.startupResetComplete, let status else { return }
+            guard followAgents, lan.light == nil, let status else { return }
             if !hasStartedFollowing {
                 guard let previous, status != previous else { return }
                 hasStartedFollowing = true
@@ -167,7 +167,7 @@ final class LampModel: ObservableObject {
         if step.illuminated {
             lamp.setLamp(LampCommand(status: run.status), redOnFirstChannel: redOnF001)
         } else {
-            lamp.turnLampOff()
+            lamp.turnLampOff(keepingConnection: step.nextChange != nil)
         }
         if let next = step.nextChange {
             let deadline = run.start.advanced(by: next)

@@ -201,7 +201,7 @@ struct ControlView: View {
             }
 
             Section("蓝牙设备") {
-                Toggle("自动连接蓝牙", isOn: $ble.autoConnect)
+                Toggle("按需连接蓝牙", isOn: $ble.autoConnect)
                 LabeledContent("设备名称关键字") {
                     TextField("设备名称关键字", text: $ble.deviceNameKeyword, prompt: Text("例如 MX-01P"))
                         .labelsHidden()

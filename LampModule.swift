@@ -46,11 +46,13 @@ protocol LampModule: AnyObject, ObservableObject {
     func outputStatus(redOnFirstChannel: Bool) -> LampStatus?
     /// 下发语义指令；nil 表示停止驱动（保持当前灯态，不再主动写入）
     func setLamp(_ command: LampCommand?, redOnFirstChannel: Bool)
-    /// 主动熄灯
-    func turnLampOff()
+    /// 主动熄灯，闪烁间歇可保留当前连接。
+    func turnLampOff(keepingConnection: Bool)
 }
 
 extension LampModule {
+    func turnLampOff() { turnLampOff(keepingConnection: false) }
+
     /// 正在做启动复位
     var resettingLamp: Bool { lampReady && !startupResetComplete }
 }
