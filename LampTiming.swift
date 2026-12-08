@@ -1,15 +1,15 @@
 import Foundation
 
 struct LampTiming: Equatable {
-    static let defaults = LampTiming(steadyMinutes: 5, blinkingMinutes: 1)
+    static let defaults = LampTiming(regularMinutes: 5, idleMinutes: 1)
 
-    let steadyMinutes: Int
-    let blinkingMinutes: Int
+    let regularMinutes: Int
+    let idleMinutes: Int
 
-    init(steadyMinutes: Int, blinkingMinutes: Int) {
+    init(regularMinutes: Int, idleMinutes: Int) {
         let maxMinutes = Int.max / 120
-        self.steadyMinutes = min(max(0, steadyMinutes), maxMinutes)
-        self.blinkingMinutes = min(max(0, blinkingMinutes), maxMinutes)
+        self.regularMinutes = min(max(0, regularMinutes), maxMinutes)
+        self.idleMinutes = min(max(0, idleMinutes), maxMinutes)
     }
 
     struct Step: Equatable {
@@ -18,32 +18,32 @@ struct LampTiming: Equatable {
     }
 
     func step(after elapsed: Duration) -> Step {
-        let steady = Duration.seconds(steadyMinutes * 60)
-        let end = steady + .seconds(blinkingMinutes * 60)
-        if elapsed < steady {
-            return Step(illuminated: true, nextChange: steady)
-        }
-        if elapsed >= end {
-            return Step(illuminated: false, nextChange: nil)
-        }
-        let secondsBlinking = (elapsed - steady).components.seconds
-        let isEvenSecond = secondsBlinking.isMultiple(of: 2)
-        return Step(
-            illuminated: steady == .zero ? isEvenSecond : !isEvenSecond,
-            nextChange: min(end, steady + .seconds(secondsBlinking + 1))
-        )
+        let regularEnd = Duration.seconds(regularMinutes * 60)
+        let end = regularEnd + .seconds(idleMinutes * 60)
+        guard elapsed < end else { return Step(illuminated: false, nextChange: nil) }
+
+        let isRegular = elapsed < regularEnd
+        let phaseStart = isRegular ? Duration.zero : regularEnd
+        let phaseEnd = isRegular ? regularEnd : end
+        let cycleSeconds: Int64 = isRegular ? 2 : 6
+        let secondsIntoPhase = (elapsed - phaseStart).components.seconds
+        let secondsIntoCycle = secondsIntoPhase % cycleSeconds
+        let illuminated = secondsIntoCycle == 0
+        let nextChange = secondsIntoPhase + (illuminated ? 1 : cycleSeconds - secondsIntoCycle)
+        return Step(illuminated: illuminated, nextChange: min(phaseEnd, phaseStart + .seconds(nextChange)))
     }
 
+    // 保留旧偏好键，沿用用户已设置的阶段时长。
     static func load(for status: LampStatus, from preferences: UserDefaults = .standard) -> LampTiming {
         LampTiming(
-            steadyMinutes: preferences.object(forKey: key(for: status, field: "steady")) as? Int ?? defaults.steadyMinutes,
-            blinkingMinutes: preferences.object(forKey: key(for: status, field: "blinking")) as? Int ?? defaults.blinkingMinutes
+            regularMinutes: preferences.object(forKey: key(for: status, field: "steady")) as? Int ?? defaults.regularMinutes,
+            idleMinutes: preferences.object(forKey: key(for: status, field: "blinking")) as? Int ?? defaults.idleMinutes
         )
     }
 
     func save(for status: LampStatus, to preferences: UserDefaults = .standard) {
-        preferences.set(steadyMinutes, forKey: Self.key(for: status, field: "steady"))
-        preferences.set(blinkingMinutes, forKey: Self.key(for: status, field: "blinking"))
+        preferences.set(regularMinutes, forKey: Self.key(for: status, field: "steady"))
+        preferences.set(idleMinutes, forKey: Self.key(for: status, field: "blinking"))
     }
 
     private static func key(for status: LampStatus, field: String) -> String {
