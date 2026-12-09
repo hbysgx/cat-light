@@ -176,26 +176,18 @@ struct ControlView: View {
                 .foregroundStyle(.secondary)
             }
 
-            Section("亮灯策略（分钟）") {
-                HStack {
-                    Text("Agent 状态")
-                    Spacer()
-                    Text("常规").frame(width: 82)
-                    Text("空闲").frame(width: 82)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
+            Section("亮灯策略") {
                 ForEach(LampStatus.allCases, id: \.self) { status in
-                    HStack {
-                        LampDot(status: status, size: 8)
-                        Text(status.title)
-                        Spacer()
-                        timingField("常规", status: status, idle: false)
-                        timingField("空闲", status: status, idle: true)
+                    DisclosureGroup {
+                        stageSettings(for: status)
+                    } label: {
+                        HStack {
+                            LampDot(status: status, size: 8)
+                            Text(status.title)
+                        }
                     }
                 }
-                Text("常规亮 1 秒、灭 1 秒。空闲亮 1 秒、灭 5 秒。填 0 跳过该阶段，结束后熄灯。")
+                Text("闪烁先灭指定秒数，再亮 1 秒。时长填 0 会跳过阶段，所有阶段结束后熄灯。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -271,23 +263,73 @@ struct ControlView: View {
         .formStyle(.grouped)
     }
 
-    private func timingField(_ label: String, status: LampStatus, idle: Bool) -> some View {
-        let binding = Binding<Int> {
-            let timing = model.lampTimings[status] ?? .defaults
-            return idle ? timing.idleMinutes : timing.regularMinutes
-        } set: { value in
-            let timing = model.lampTimings[status] ?? .defaults
-            model.setTiming(LampTiming(
-                regularMinutes: idle ? timing.regularMinutes : value,
-                idleMinutes: idle ? value : timing.idleMinutes
-            ), for: status)
+    private func stageSettings(for status: LampStatus) -> some View {
+        let timing = model.lampTimings[status] ?? .defaults
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(timing.stages.enumerated()), id: \.element.id) { index, stage in
+                HStack(spacing: 6) {
+                    Picker("第 \(index + 1) 阶段灯效", selection: stageValue(\.effect, stage: stage, status: status)) {
+                        ForEach(LampTiming.Effect.allCases, id: \.self) { effect in
+                            Text(effect.title).tag(effect)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: 125)
+
+                    TextField("第 \(index + 1) 阶段时长", value: stageValue(\.minutes, stage: stage, status: status), format: .number.grouping(.never))
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 48)
+                    Text("分钟")
+
+                    Spacer(minLength: 0)
+                    Button {
+                        editStages(for: status) { $0.swapAt(index, index - 1) }
+                    } label: { Image(systemName: "chevron.up") }
+                        .help("上移阶段")
+                        .accessibilityLabel("上移阶段")
+                        .disabled(index == 0)
+                    Button {
+                        editStages(for: status) { $0.swapAt(index, index + 1) }
+                    } label: { Image(systemName: "chevron.down") }
+                        .help("下移阶段")
+                        .accessibilityLabel("下移阶段")
+                        .disabled(index == timing.stages.count - 1)
+                    Button {
+                        editStages(for: status) { $0.removeAll { $0.id == stage.id } }
+                    } label: { Image(systemName: "trash") }
+                        .help("删除阶段")
+                        .accessibilityLabel("删除阶段")
+                }
+            }
+            Button {
+                editStages(for: status) { $0.append(.init(effect: .blink1, minutes: 1)) }
+            } label: { Label("添加阶段", systemImage: "plus") }
+            Button("恢复默认阶段") {
+                model.setTiming(.defaults, for: status)
+            }
         }
-        return TextField("\(status.title)\(label)分钟", value: binding, format: .number.grouping(.never))
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .multilineTextAlignment(.center)
-            .monospacedDigit()
-            .frame(width: 82)
+    }
+
+    private func stageValue<Value>(_ field: WritableKeyPath<LampTiming.Stage, Value>,
+                                   stage: LampTiming.Stage, status: LampStatus) -> Binding<Value> {
+        Binding {
+            (model.lampTimings[status] ?? .defaults).stages.first { $0.id == stage.id }?[keyPath: field]
+                ?? stage[keyPath: field]
+        } set: { value in
+            editStages(for: status) { stages in
+                guard let index = stages.firstIndex(where: { $0.id == stage.id }) else { return }
+                stages[index][keyPath: field] = value
+                stages[index].minutes = max(0, stages[index].minutes)
+            }
+        }
+    }
+
+    private func editStages(for status: LampStatus, _ edit: (inout [LampTiming.Stage]) -> Void) {
+        var timing = model.lampTimings[status] ?? .defaults
+        edit(&timing.stages)
+        model.setTiming(timing, for: status)
     }
 
     private var lanSettings: some View {

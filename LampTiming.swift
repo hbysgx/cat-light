@@ -1,49 +1,87 @@
 import Foundation
 
-struct LampTiming: Equatable {
-    static let defaults = LampTiming(regularMinutes: 5, idleMinutes: 1)
+struct LampTiming: Codable, Equatable {
+    enum Effect: Int, CaseIterable, Codable {
+        case steady = -1
+        case blink1 = 1
+        case blink2 = 2
+        case blink5 = 5
+        case blink10 = 10
+        case blink30 = 30
+        case blink60 = 60
+        case off = 0
 
-    let regularMinutes: Int
-    let idleMinutes: Int
-
-    init(regularMinutes: Int, idleMinutes: Int) {
-        let maxMinutes = Int.max / 120
-        self.regularMinutes = min(max(0, regularMinutes), maxMinutes)
-        self.idleMinutes = min(max(0, idleMinutes), maxMinutes)
+        var title: String {
+            switch self {
+            case .steady: "常亮"
+            case .off: "熄灭"
+            default: "\(rawValue) 秒闪烁"
+            }
+        }
     }
+
+    struct Stage: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var effect: Effect
+        var minutes: Int
+    }
+
+    static let defaults = LampTiming(stages: [
+        Stage(effect: .blink1, minutes: 1),
+        Stage(effect: .blink60, minutes: 10)
+    ])
+
+    var stages: [Stage]
 
     struct Step: Equatable {
         let illuminated: Bool
         let nextChange: Duration?
+        var keepConnection = false
     }
 
     func step(after elapsed: Duration) -> Step {
-        let regularEnd = Duration.seconds(regularMinutes * 60)
-        let end = regularEnd + .seconds(idleMinutes * 60)
-        guard elapsed < end else { return Step(illuminated: false, nextChange: nil) }
-
-        let isRegular = elapsed < regularEnd
-        let phaseStart = isRegular ? Duration.zero : regularEnd
-        let phaseEnd = isRegular ? regularEnd : end
-        let cycleSeconds: Int64 = isRegular ? 2 : 6
-        let secondsIntoPhase = (elapsed - phaseStart).components.seconds
-        let secondsIntoCycle = secondsIntoPhase % cycleSeconds
-        let illuminated = secondsIntoCycle == 0
-        let nextChange = secondsIntoPhase + (illuminated ? 1 : cycleSeconds - secondsIntoCycle)
-        return Step(illuminated: illuminated, nextChange: min(phaseEnd, phaseStart + .seconds(nextChange)))
+        var start = Duration.zero
+        for stage in stages {
+            guard stage.minutes > 0 else { continue }
+            let end = start + .seconds(min(stage.minutes, Int(Int32.max)) * 60)
+            if elapsed < end {
+                switch stage.effect {
+                case .steady:
+                    return Step(illuminated: true, nextChange: end)
+                case .off:
+                    return Step(illuminated: false, nextChange: end)
+                default:
+                    let darkSeconds = Int64(stage.effect.rawValue)
+                    let seconds = (elapsed - start).components.seconds
+                    let position = seconds % (darkSeconds + 1)
+                    let illuminated = position == darkSeconds
+                    let next = start + .seconds(seconds + (illuminated ? 1 : darkSeconds - position))
+                    return Step(illuminated: illuminated, nextChange: min(end, next), keepConnection: true)
+                }
+            }
+            start = end
+        }
+        return Step(illuminated: false, nextChange: nil)
     }
 
-    // 保留旧偏好键，沿用用户已设置的阶段时长。
     static func load(for status: LampStatus, from preferences: UserDefaults = .standard) -> LampTiming {
-        LampTiming(
-            regularMinutes: preferences.object(forKey: key(for: status, field: "steady")) as? Int ?? defaults.regularMinutes,
-            idleMinutes: preferences.object(forKey: key(for: status, field: "blinking")) as? Int ?? defaults.idleMinutes
-        )
+        if let data = preferences.data(forKey: key(for: status, field: "stages")),
+           let timing = try? JSONDecoder().decode(LampTiming.self, from: data) {
+            return timing
+        }
+        let regular = preferences.object(forKey: key(for: status, field: "steady")) as? Int
+        let idle = preferences.object(forKey: key(for: status, field: "blinking")) as? Int
+        guard regular != nil || idle != nil else { return .defaults }
+        return LampTiming(stages: [
+            Stage(effect: .blink1, minutes: regular ?? 5),
+            Stage(effect: .blink5, minutes: idle ?? 1)
+        ])
     }
 
     func save(for status: LampStatus, to preferences: UserDefaults = .standard) {
-        preferences.set(regularMinutes, forKey: Self.key(for: status, field: "steady"))
-        preferences.set(idleMinutes, forKey: Self.key(for: status, field: "blinking"))
+        if let data = try? JSONEncoder().encode(self) {
+            preferences.set(data, forKey: Self.key(for: status, field: "stages"))
+        }
     }
 
     private static func key(for status: LampStatus, field: String) -> String {

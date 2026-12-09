@@ -54,13 +54,14 @@ final class LampModel: ObservableObject {
     private var subscriptions: Set<AnyCancellable> = []
     private var lastAgentStatus: LampStatus?
     private var hasStartedFollowing = false
+    private var isShuttingDown = false
     private let clock = ContinuousClock()
     private var automaticRun: (status: LampStatus, start: ContinuousClock.Instant)?
     private var timingTask: Task<Void, Never>?
 
     init() {
         monitor.$status.sink { [weak self] status in
-            guard let self else { return }
+            guard let self, !isShuttingDown else { return }
             let previous = lastAgentStatus
             if let status { lastAgentStatus = status }
             guard followAgents, lan.light == nil, let status else { return }
@@ -71,7 +72,7 @@ final class LampModel: ObservableObject {
             if automaticRun?.status != status { follow(status) }
         }.store(in: &subscriptions)
         lan.$light.dropFirst().sink { [weak self] light in
-            guard let self else { return }
+            guard let self, !isShuttingDown else { return }
             cancelAutomaticLamp()
             if light == nil && followAgents {
                 hasStartedFollowing = true
@@ -83,6 +84,17 @@ final class LampModel: ObservableObject {
             syncLamp(override: light)
         }.store(in: &subscriptions)
         monitor.start()
+    }
+
+    func closeLamp() {
+        followAgents = false
+        ble.closeLampNow()
+    }
+
+    func shutDownLamp() async {
+        isShuttingDown = true
+        cancelAutomaticLamp()
+        await ble.turnLampOffBeforeExit()
     }
 
     func test(_ status: LampStatus) {
@@ -134,6 +146,7 @@ final class LampModel: ObservableObject {
     }
 
     private func syncLamp(override light: LANLight?) {
+        guard !isShuttingDown else { return }
         if let light {
             if light == .off {
                 lamp.turnLampOff()
@@ -167,7 +180,7 @@ final class LampModel: ObservableObject {
         if step.illuminated {
             lamp.setLamp(LampCommand(status: run.status), redOnFirstChannel: redOnF001)
         } else {
-            lamp.turnLampOff(keepingConnection: step.nextChange != nil)
+            lamp.turnLampOff(keepingConnection: step.keepConnection)
         }
         if let next = step.nextChange {
             let deadline = run.start.advanced(by: next)
@@ -194,6 +207,8 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
     private var panel: NSPanel?
     private var settings: NSWindow?
     private var petMenuItem: NSMenuItem!
+    private var followMenuItem: NSMenuItem!
+    private var isTerminating = false
     private var subscriptions: Set<AnyCancellable> = []
 
     static func main() {
@@ -225,6 +240,9 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
         menu.delegate = self
         petMenuItem = menu.addItem(withTitle: "隐藏桌面宠物", action: #selector(togglePet), keyEquivalent: "")
         petMenuItem.target = self
+        menu.addItem(withTitle: "关闭灯", action: #selector(closeLamp), keyEquivalent: "").target = self
+        followMenuItem = menu.addItem(withTitle: "自动跟随 Agent", action: #selector(toggleFollowing), keyEquivalent: "")
+        followMenuItem.target = self
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出状态灯", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -236,9 +254,36 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
                 self?.updateMenuIcon(status, title: remote?.title)
             }.store(in: &subscriptions)
 
+        model.$followAgents.sink { [weak self] follows in
+            self?.followMenuItem.state = follows ? .on : .off
+        }.store(in: &subscriptions)
+
         model.$showDesktopPet.sink { [weak self] show in
             self?.setPetVisible(show)
         }.store(in: &subscriptions)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model else { return .terminateNow }
+        guard !isTerminating else { return .terminateLater }
+        isTerminating = true
+        statusItem.menu?.items.forEach { $0.isEnabled = false }
+        settings?.orderOut(nil)
+        Task {
+            await model.shutDownLamp()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    @objc private func closeLamp() {
+        guard !isTerminating else { return }
+        model.closeLamp()
+    }
+
+    @objc private func toggleFollowing() {
+        guard !isTerminating else { return }
+        model.followAgents.toggle()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

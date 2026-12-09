@@ -84,11 +84,14 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
         return keyword.isEmpty ? discoveredDevices : discoveredDevices.filter { $0.name.localizedStandardContains(keyword) }
     }
     private var canScanAutomatically: Bool {
-        autoConnect && desiredOutput != nil && bluetoothReady && peripheral == nil &&
+        (autoConnect || requestedOffConnection) && desiredOutput != nil && bluetoothReady && peripheral == nil &&
             (savedDeviceID != nil || !keyword.isEmpty)
     }
     private var desiredOutput: (UInt8, UInt8)?
     private var keepConnectionWhileOff = false
+    private var lampMayBeOn = false
+    private var requestedOffConnection = false
+    private var unacknowledgedOffWriteAt: ContinuousClock.Instant?
     private var waitingWrites: Set<CBUUID> = []
     @Published private var appliedOutput: [CBUUID: UInt8] = [:]
     private var pendingWrite: (uuid: CBUUID, value: UInt8, reasserting: Bool)?
@@ -190,6 +193,7 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
     }
 
     func disconnect() {
+        requestedOffConnection = false
         desiredOutput = nil
         waitingWrites.removeAll()
         stopScan()
@@ -251,6 +255,7 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
     // 换模块时新写一个 LampModule 实现，本节逻辑不需要被复用。
 
     func setLamp(_ command: LampCommand?, redOnFirstChannel: Bool) {
+        requestedOffConnection = false
         guard let command else {
             desiredOutput = nil
             keepConnectionWhileOff = false
@@ -290,10 +295,38 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
         idleDisconnectTask = nil
         keepConnectionWhileOff = keepingConnection
         waitingWrites.removeAll()
+        if peripheral == nil, !lampMayBeOn, !keepingConnection, !requestedOffConnection {
+            desiredOutput = nil
+            if scanMode == .automatic { stopScan() }
+            return
+        }
         let off = LampLevel.off.rawValue
         desiredOutput = (off, off)
         restartAutomaticScanIfIdle()
         flushLamp()
+    }
+
+    func closeLampNow() {
+        requestedOffConnection = true
+        if scanMode == .manual, peripheral == nil { stopScan() }
+        turnLampOff(keepingConnection: false)
+    }
+
+    func turnLampOffBeforeExit() async {
+        if lampMayBeOn { closeLampNow() }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(12))
+        while clock.now < deadline {
+            if !lampMayBeOn {
+                if let sentAt = unacknowledgedOffWriteAt {
+                    try? await clock.sleep(until: min(deadline, sentAt.advanced(by: .seconds(2))))
+                }
+                break
+            }
+            if !bluetoothReady || (peripheral == nil && !isScanning) { break }
+            try? await clock.sleep(for: .milliseconds(50))
+        }
+        disconnect()
     }
 
     private func flushLamp() {
@@ -311,6 +344,7 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
             let uuid = characteristic.uuid
             let reasserting = startupResetComplete && waitingWrites.contains(uuid)
             guard reasserting || appliedOutput[uuid] != value else { continue }
+            if value == LampLevel.on.rawValue { lampMayBeOn = true }
             if characteristic.properties.contains(.write) {
                 pendingWrite = (uuid, value, reasserting)
                 peripheral.writeValue(Data([value]), for: characteristic, type: .withResponse)
@@ -319,11 +353,16 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
             guard peripheral.canSendWriteWithoutResponse else { return }
             peripheral.writeValue(Data([value]), for: characteristic, type: .withoutResponse)
             appliedOutput[uuid] = value
+            if value == off { unacknowledgedOffWriteAt = ContinuousClock().now }
             if reasserting { waitingWrites.remove(uuid) }
         }
         let connected = "已连接 · \(connectedName ?? "状态灯")"
         let message = startupResetComplete ? connected : "\(connected) · 启动关灯完成"
         if statusMessage != message { statusMessage = message }
+        if target.0 == off && target.1 == off {
+            lampMayBeOn = false
+            if startupResetComplete { requestedOffConnection = false }
+        }
         if !startupResetComplete {
             startupResetComplete = true
             flushLamp()
@@ -390,6 +429,7 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
     private func writeRaw(to characteristic: CBCharacteristic?, value: UInt8) -> CBCharacteristicWriteType? {
         guard let peripheral, let characteristic else { return nil }
         retainDebugConnection()
+        if value == LampLevel.on.rawValue { lampMayBeOn = true }
         let type: CBCharacteristicWriteType =
             characteristic.properties.contains(.write) ? .withResponse : .withoutResponse
         if type == .withResponse {
