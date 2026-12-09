@@ -176,14 +176,22 @@ final class LampModel: ObservableObject {
         timingTask = nil
         guard let run = automaticRun else { return }
         let timing = lampTimings[run.status] ?? .defaults
-        let step = timing.step(after: run.start.duration(to: clock.now))
+        let elapsed = run.start.duration(to: clock.now)
+        let step = timing.step(after: elapsed)
+        var reconnectAt: Duration?
         if step.illuminated {
             lamp.setLamp(LampCommand(status: run.status), redOnFirstChannel: redOnF001)
         } else {
-            lamp.turnLampOff(keepingConnection: step.keepConnection)
+            if !step.keepConnection, let next = step.nextChange,
+               timing.step(after: next).illuminated {
+                reconnectAt = next - .seconds(3)
+            }
+            let preparingToLight = reconnectAt.map { elapsed >= $0 } ?? false
+            lamp.turnLampOff(keepingConnection: step.keepConnection || preparingToLight)
         }
         if let next = step.nextChange {
-            let deadline = run.start.advanced(by: next)
+            let wake = reconnectAt.flatMap { $0 > elapsed ? $0 : nil } ?? next
+            let deadline = run.start.advanced(by: wake)
             timingTask = Task { [weak self, clock] in
                 try? await clock.sleep(until: deadline)
                 if !Task.isCancelled { self?.updateAutomaticLamp() }

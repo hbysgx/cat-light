@@ -56,7 +56,7 @@ struct LampTiming: Codable, Equatable {
                     let position = seconds % (darkSeconds + 1)
                     let illuminated = position == darkSeconds
                     let next = start + .seconds(seconds + (illuminated ? 1 : darkSeconds - position))
-                    return Step(illuminated: illuminated, nextChange: min(end, next), keepConnection: true)
+                    return Step(illuminated: illuminated, nextChange: min(end, next), keepConnection: darkSeconds <= 5)
                 }
             }
             start = end
