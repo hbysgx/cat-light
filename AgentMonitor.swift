@@ -47,7 +47,13 @@ final class AgentMonitor: ObservableObject {
         for agent in agents {
             do {
                 try configuration.setInstalled(install, for: agent)
-                messages.append("\(agent.title) \(install ? "已配置" : "已删除")")
+                if agent == .doubao {
+                    messages.append(install
+                        ? "豆包插件已生成：\(HookStore.doubaoArchive.path)\n请在豆包个人插件中导入并启用。"
+                        : "豆包本地 Hook 已删除；请在豆包中停用或删除已导入的插件。")
+                } else {
+                    messages.append("\(agent.title) \(install ? "已配置" : "已删除")")
+                }
             } catch {
                 messages.append("\(agent.title) · \(error.localizedDescription)")
             }

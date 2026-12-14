@@ -187,7 +187,7 @@ struct ControlView: View {
                         }
                     }
                 }
-                Text("闪烁先灭指定秒数，再亮 1 秒。时长填 0 会跳过阶段，所有阶段结束后熄灯。")
+                Text("闪烁先灭指定秒数，再亮 1 秒；交替闪烁每 1 秒切换绿灯和红灯，间隔 1 秒闪烁按绿、灭、红、灭循环。时长填 0 会跳过阶段，所有阶段结束后熄灯。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -426,7 +426,7 @@ struct ControlView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(agent.title).fontWeight(.medium)
-                            Text(stateDescription(state))
+                            Text(agent == .doubao && state == .installed ? "插件已生成，需在豆包导入启用" : stateDescription(state))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -434,8 +434,13 @@ struct ControlView: View {
                         if state == .installed || state == .partial {
                             Button("删除 Hook", role: .destructive) { monitor.changeHooks(false, for: [agent]) }
                         }
-                        if state != .installed {
-                            Button(state == .partial ? "修复 Hook" : "配置 Hook") {
+                        if agent == .doubao && state == .installed {
+                            Button("显示插件包") {
+                                NSWorkspace.shared.activateFileViewerSelecting([HookStore.doubaoArchive])
+                            }
+                        }
+                        if state != .installed || agent == .doubao {
+                            Button(agent == .doubao ? "生成插件" : (state == .partial ? "修复 Hook" : "配置 Hook")) {
                                 monitor.changeHooks(true, for: [agent])
                             }
                             .disabled(state == .unreadable)
@@ -452,7 +457,13 @@ struct ControlView: View {
                 if !monitor.hookMessage.isEmpty {
                     Text(monitor.hookMessage).font(.callout).textSelection(.enabled)
                 }
-                Text("配置后重新打开对应的 Agent。Codex 如提示 Hook 待信任，可在 /hooks 中确认。")
+                Text("豆包：生成插件后，在豆包个人插件中导入 cat-light-doubao.zip 并启用，再开始新一轮对话。这里只检查本地文件，不代表豆包已启用。删除 Hook 只清理本机配置；已导入的插件需在豆包中手动停用或删除。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("豆包 Hook 需允许写入 \(HookStore.root.path)。目前仅接入输入提交、工具调用前后和停止事件，审批弹窗不保证能显示等待交互。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("配置后重新打开对应的 Agent。Codex 如提示 Hook 待信任，可在 /hooks 中确认；Trae CN 需在 设置 → Hooks 打开全局 Hook，并把运行方式改为「本地自动运行」。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -27,7 +27,12 @@ struct HookConfiguration {
         if installedEvents.isEmpty { return .absent }
         return agent.events.allSatisfy(installedEvents.contains)
             && files.isExecutableFile(atPath: HookStore.executable.path)
-            && files.fileExists(atPath: HookStore.directory(agent).path) ? .installed : .partial
+            && files.fileExists(atPath: HookStore.directory(agent).path)
+            && (agent != .doubao || (
+                files.isExecutableFile(atPath: HookStore.doubaoHelper.path)
+                && files.fileExists(atPath: HookStore.doubaoPlugin.appendingPathComponent("plugin.json").path)
+                && files.fileExists(atPath: HookStore.doubaoArchive.path)
+            )) ? .installed : .partial
     }
 
     func setInstalled(_ install: Bool, for agent: HookAgent) throws {
@@ -49,7 +54,9 @@ struct HookConfiguration {
         if install {
             try prepareHelper(for: agent)
             let path = HookStore.executable.path.replacingOccurrences(of: "'", with: "'\\''")
-            let command = "\(HookStore.marker) '\(path)' \(agent.rawValue) || :"
+            let command = agent == .doubao
+                ? "\(HookStore.marker) \"$PLUGIN_ROOT/com.doubao/hooks/scripts/agent-lamp-hook\" doubao || :"
+                : "\(HookStore.marker) '\(path)' \(agent.rawValue) || :"
             for event in agent.events {
                 hooks[event, default: []].append(["hooks": [["type": "command", "command": command, "timeout": 3]]])
             }
@@ -60,6 +67,13 @@ struct HookConfiguration {
             config["hooks"] = hooks.isEmpty ? nil : hooks
             let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             try data.write(to: agent.config, options: .atomic)
+        }
+        if agent == .doubao {
+            if install {
+                try packageDoubao()
+            } else if files.fileExists(atPath: HookStore.doubaoArchive.path) {
+                try files.removeItem(at: HookStore.doubaoArchive)
+            }
         }
         if !install, files.fileExists(atPath: HookStore.directory(agent).path) {
             try files.removeItem(at: HookStore.directory(agent))
@@ -73,6 +87,19 @@ struct HookConfiguration {
         try files.createDirectory(at: HookStore.directory(agent), withIntermediateDirectories: true, attributes: attributes)
         try files.createDirectory(at: agent.config.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: attributes)
         let data = try Data(contentsOf: source)
+        if agent == .doubao {
+            try files.createDirectory(at: HookStore.doubaoHelper.deletingLastPathComponent(),
+                                      withIntermediateDirectories: true, attributes: attributes)
+            try data.write(to: HookStore.doubaoHelper, options: .atomic)
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: HookStore.doubaoHelper.path)
+            let manifest = HookStore.doubaoPlugin.appendingPathComponent("plugin.json")
+            if !files.fileExists(atPath: manifest.path) {
+                let content: Object = ["name": "cat-light", "version": "1.0.0",
+                                       "description": "将豆包 Agent 运行状态同步到本机 cat-light 状态灯。"]
+                try JSONSerialization.data(withJSONObject: content, options: [.prettyPrinted, .sortedKeys])
+                    .write(to: manifest, options: .atomic)
+            }
+        }
         if (try? Data(contentsOf: HookStore.executable)) != data {
             let temporary = HookStore.root.appendingPathComponent(UUID().uuidString)
             defer { try? files.removeItem(at: temporary) }
@@ -81,6 +108,23 @@ struct HookConfiguration {
             if rename(temporary.path, HookStore.executable.path) != 0 {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
+        }
+    }
+
+    private func packageDoubao() throws {
+        // Archive the contents, not an extra parent directory: plugin.json must be at the ZIP root.
+        let temporary = HookStore.root.appendingPathComponent(UUID().uuidString + ".zip")
+        defer { try? files.removeItem(at: temporary) }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-c", "-k", "--norsrc", HookStore.doubaoPlugin.path, temporary.path]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        if rename(temporary.path, HookStore.doubaoArchive.path) != 0 {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 

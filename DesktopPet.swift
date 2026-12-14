@@ -103,11 +103,14 @@ final class DesktopPetHostingView: NSHostingView<DesktopPet> {
 
 struct CatIllustration: View {
     let appearance: PetAppearance
-    static let width: CGFloat = 88
-    static let height: CGFloat = 88
+    private static let drawingSize: CGFloat = 88
+    private static let scale: CGFloat = 0.5
+    static let width = drawingSize * scale
+    static let height = drawingSize * scale
 
     var body: some View {
         Canvas { context, _ in
+            context.scaleBy(x: Self.scale, y: Self.scale)
             let colors = appearance.palette
             let outline = Color(red: 0.17, green: 0.19, blue: 0.25)
             let light = Color(red: 1.0, green: 0.98, blue: 0.93)

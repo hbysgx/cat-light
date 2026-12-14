@@ -23,10 +23,17 @@ enum LampStatus: String, Codable, Comparable, CaseIterable {
 }
 
 enum HookAgent: String, CaseIterable, Identifiable {
-    case codex, claude
+    case codex, claude, traeCN, doubao
 
     var id: String { rawValue }
-    var title: String { self == .codex ? "Codex" : "Claude Code" }
+    var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        case .traeCN: "Trae CN"
+        case .doubao: "豆包"
+        }
+    }
 
     var config: URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -41,6 +48,11 @@ enum HookAgent: String, CaseIterable, Identifiable {
                 .map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? home.appendingPathComponent(".claude", isDirectory: true)
             return directory.appendingPathComponent("settings.json")
+        case .doubao:
+            return HookStore.doubaoPlugin.appendingPathComponent("com.doubao/hooks/hooks.json")
+        case .traeCN:
+            return home.appendingPathComponent(".trae-cn", isDirectory: true)
+                .appendingPathComponent("hooks.json")
         }
     }
 
@@ -49,6 +61,8 @@ enum HookAgent: String, CaseIterable, Identifiable {
         switch self {
         case .codex: return common + ["Interrupt"]
         case .claude: return common + ["PostToolUseFailure", "StopFailure"]
+        case .doubao: return ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"]
+        case .traeCN: return ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop"]
         }
     }
 }
@@ -62,6 +76,9 @@ enum HookStore {
     static let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Agent Lamp", isDirectory: true)
     static let executable = root.appendingPathComponent("agent-lamp-hook")
+    static let doubaoPlugin = root.appendingPathComponent("doubao-plugin", isDirectory: true)
+    static let doubaoArchive = root.appendingPathComponent("cat-light-doubao.zip")
+    static let doubaoHelper = doubaoPlugin.appendingPathComponent("com.doubao/hooks/scripts/agent-lamp-hook")
     static let marker = ": agent-lamp-hook-v1;"
     static let expiry: TimeInterval = 8 * 3600
 

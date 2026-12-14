@@ -2,7 +2,7 @@
 
 macOS 菜单栏应用，用于控制 MX-01P 蓝牙灯。
 
-![设置界面](docs/screenshot.png)桌面宠物只出现在一个桌面空间，可拖动，双击打开「状态灯」设置。关闭设置窗口或隐藏宠物后，灯控仍在后台运行。
+![设置界面](docs/screenshot.png)桌面宠物尺寸为 44×44（原尺寸的 50%），只出现在一个桌面空间，可拖动，双击打开「状态灯」设置。关闭设置窗口或隐藏宠物后，灯控仍在后台运行。
 
 「状态灯」→「常驻」可开关「显示桌面宠物」，菜单栏也提供同一个开关。宠物灰色表示灯未连接，蓝色表示已连接、当前没有灯色，例如刚启动关灯后。红、绿、橙对应下表中的 Agent 状态。
 
@@ -20,7 +20,7 @@ macOS 菜单栏应用，用于控制 MX-01P 蓝牙灯。
 
 状态逻辑（Agent 跟随、亮灯策略、局域网控制）只产生语义指令 `LampCommand`（红/绿通道开关组合），由 `LampModule` 协议的实现翻译成具体硬件命令。当前实现是 `BLEManager`（MX-01P 蓝牙模块），它独占全部模块知识：通道地址 F001/F002、共阳电平语义（0x00 点亮）、红绿通道映射。更换硬件时新写一个 `LampModule` 实现并在 `LampModel` 中替换 `lamp` 即可，其余代码不用动。
 
-在「状态灯 → 亮灯策略」可分别为三个 Agent 状态添加、删除和排序阶段。每个阶段可选择常亮、1／2／5／10／30／60 秒闪烁或熄灭，并设置持续分钟数。闪烁从熄灯开始，灭指定秒数后亮 1 秒，循环至阶段结束。默认先 1 秒闪烁 1 分钟，再 60 秒闪烁 10 分钟，累计 11 分钟后熄灯。填 0 可跳过阶段。Agent 状态变化会重新计时，修改策略会按已过时间立即生效。试灯、手动调试和局域网直控可即时控制灯色。
+在「状态灯 → 亮灯策略」可分别为三个 Agent 状态添加、删除和排序阶段。每个阶段可选择常亮、交替闪烁、间隔 1 秒闪烁、1／2／5／10／30／60 秒闪烁或熄灭，并设置持续分钟数。闪烁从熄灯开始，灭指定秒数后亮 1 秒，循环至阶段结束。交替闪烁每 1 秒在绿灯和红灯之间切换；间隔 1 秒闪烁按绿 1 秒、灭 1 秒、红 1 秒、灭 1 秒循环。默认先 1 秒闪烁 1 分钟，再 60 秒闪烁 10 分钟，累计 11 分钟后熄灯。填 0 可跳过阶段。Agent 状态变化会重新计时，修改策略会按已过时间立即生效。试灯、手动调试和局域网直控可即时控制灯色。
 
 设置窗口右上角的 GitHub 图标可在默认浏览器打开项目仓库。
 
@@ -70,9 +70,26 @@ open build/cat-light.app
 ## 接入 Agent
 
 - **Orca 中的 Agent**：应用自动读取本机 Orca 会话状态，使用 Orca 已有的状态通道，包括 Orca 中运行的 Codex 和 Claude。状态在下一次轮询时更新，通常约 1–2 秒。
-- **独立运行的 Codex 和 Claude Code**：在「Agent Hooks」选择「配置 Hook」或「全部配置」，然后重开对应 Agent。Codex 如果提示 Hook 待信任，使用 `/hooks` 审核。独立会话的输入请求和审批覆盖取决于客户端触发的 Hook 事件。
-- 「删除 Hook」和「全部移除」只删除 cat-light 写入的条目，并清除对应的本地会话状态。现有的用户配置和 Orca Hook 会保留。默认配置文件为 `~/.codex/hooks.json` 和 `~/.claude/settings.json`。
+- **独立运行的 Codex、Claude Code 和 Trae CN**：在「Agent Hooks」选择「配置 Hook」或「全部配置」，然后重开对应 Agent。Codex 如果提示 Hook 待信任，使用 `/hooks` 审核。Trae CN 还需在「设置 → Hooks」打开全局 Hook，并把运行方式改为「本地自动运行」，否则 Hook 命令不会执行或会在沙箱中无法写入会话状态。Trae CN 在工具审批、提问和文档审阅时显示「等待交互」。独立会话的输入请求和审批覆盖取决于客户端触发的 Hook 事件。
+- **豆包 PC**：在「Agent Hooks」点击豆包的「生成插件」（「全部配置」也会生成），再点击「显示插件包」，把 `cat-light-doubao.zip` 导入豆包的个人插件并启用，开始新一轮对话。这里只生成本地插件包，不会自动上传到账号，也不能检查豆包是否已启用。Hooks 仅适用于个人插件，不支持 ISV 或商店插件。插件包位于 `~/Library/Application Support/Agent Lamp/cat-light-doubao.zip`，源码位于同目录的 `doubao-plugin/`。Hook 程序随包提供，使用 `PLUGIN_ROOT` 定位，不依赖当前工作目录。接入 `UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop` 四个事件；主 Agent 的 `agent_id` 不会被误当成子 Agent，明确标记为非 `main_agent` 的事件会忽略。等待交互目前只识别已知的输入请求工具，不能保证覆盖豆包审批弹窗。客户端需允许 Hook 写入 `~/Library/Application Support/Agent Lamp`（权限配置中使用绝对路径），不要为此关闭全局沙箱。
+- **移除豆包**：本机「删除 Hook」会清理本地条目、ZIP 和会话状态，但不会卸载豆包账号中已经导入的插件；请同时在豆包中停用或删除。更新 Hook 程序后需重新生成并导入插件包。生成的包包含当前构建架构的 macOS 程序，不适用于 Windows；跨 Intel / Apple Silicon 使用时请用 `./build.sh --release` 构建通用版本。
+- 「删除 Hook」和「全部移除」只删除 cat-light 写入的条目，并清除对应的本地会话状态。现有的用户配置和 Orca Hook 会保留。默认配置文件为 `~/.codex/hooks.json`、`~/.claude/settings.json` 和 `~/.trae-cn/hooks.json`；豆包配置位于生成的插件根目录内 `com.doubao/hooks/hooks.json`。
 - 独立 Agent Hook 只保存会话标识的摘要和运行状态。会话结束时清理对应记录。异常退出留下的状态在八小时后失效。
+
+如果 Trae CN 显示「已配置」但状态不变化：
+
+1. 「已配置」只表示配置条目和本地 Hook 程序存在，不代表事件已成功写入。
+2. 查看 `~/Library/Application Support/Trae CN/logs/<本次启动目录>/Modular/agent-hooks.log`，检查 cat-light 命令是否触发，以及 `ExecEnv` 是否仍为 `Sandbox`。沙箱运行时需要允许写入 `~/Library/Application Support/Agent Lamp`（在权限配置中使用绝对路径），或由用户选择 Hook 的「本地自动运行」方式。
+3. Trae 主会话也包含 `agent_id`（例如 `solo_agent`），不能沿用 Codex / Claude Code 的子 Agent 过滤规则。更新前的 Hook 程序可能因此静默忽略全部 Trae 事件；重新构建、运行新版应用并再次「全部配置」可更新本地 Hook 程序，不会删除其他工具的 Hook。
+
+回归测试（需要 macOS 和 Swift 编译器；使用临时目录，不修改本机 Agent 配置）：
+
+```bash
+python3 tests/test_hooks.py
+python3 tests/test_desktop_pet.py
+python3 tests/test_lamp_timing.py
+```
+
 - 状态源全部不可用时，设置页显示「等待状态来源」。已经开始的亮灯策略会继续计时并在结束后熄灯。
 
 ## 局域网 Agent

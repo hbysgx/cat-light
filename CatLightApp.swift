@@ -180,7 +180,7 @@ final class LampModel: ObservableObject {
         let step = timing.step(after: elapsed)
         var reconnectAt: Duration?
         if step.illuminated {
-            lamp.setLamp(LampCommand(status: run.status), redOnFirstChannel: redOnF001)
+            lamp.setLamp(step.command ?? LampCommand(status: run.status), redOnFirstChannel: redOnF001)
         } else {
             if !step.keepConnection, let next = step.nextChange,
                timing.step(after: next).illuminated {
@@ -401,6 +401,8 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
                 window.setFrameTopLeftPoint(NSPoint(x: frame.maxX - CatIllustration.width - 20, y: frame.maxY - 20))
             }
             window.setFrameAutosaveName("Agent Lamp Desktop Pet")
+            // Restore the saved position, but never the previous illustration size.
+            window.setContentSize(NSSize(width: CatIllustration.width, height: CatIllustration.height))
             panel = window
         }
         panel?.orderFrontRegardless()

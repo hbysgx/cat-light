@@ -3,6 +3,8 @@ import Foundation
 struct LampTiming: Codable, Equatable {
     enum Effect: Int, CaseIterable, Codable {
         case steady = -1
+        case alternate = -2
+        case alternateGap = -3
         case blink1 = 1
         case blink2 = 2
         case blink5 = 5
@@ -14,6 +16,8 @@ struct LampTiming: Codable, Equatable {
         var title: String {
             switch self {
             case .steady: "常亮"
+            case .alternate: "交替闪烁"
+            case .alternateGap: "间隔 1 秒闪烁"
             case .off: "熄灭"
             default: "\(rawValue) 秒闪烁"
             }
@@ -35,6 +39,8 @@ struct LampTiming: Codable, Equatable {
 
     struct Step: Equatable {
         let illuminated: Bool
+        /// 交替效果指定的灯色；nil 表示使用当前状态的颜色
+        var command: LampCommand?
         let nextChange: Duration?
         var keepConnection = false
     }
@@ -50,6 +56,22 @@ struct LampTiming: Codable, Equatable {
                     return Step(illuminated: true, nextChange: end)
                 case .off:
                     return Step(illuminated: false, nextChange: end)
+                case .alternate:
+                    let seconds = (elapsed - start).components.seconds
+                    let phase = seconds % 2
+                    let command = phase == 0 ? LampCommand(red: false, green: true) : LampCommand(red: true, green: false)
+                    let next = start + .seconds(seconds + 1)
+                    return Step(illuminated: true, command: command, nextChange: min(end, next), keepConnection: true)
+                case .alternateGap:
+                    let seconds = (elapsed - start).components.seconds
+                    let position = seconds % 4
+                    let command: LampCommand? = switch position {
+                    case 0: LampCommand(red: false, green: true)
+                    case 2: LampCommand(red: true, green: false)
+                    default: nil
+                    }
+                    let next = start + .seconds(seconds + 1)
+                    return Step(illuminated: command != nil, command: command, nextChange: min(end, next), keepConnection: true)
                 default:
                     let darkSeconds = Int64(stage.effect.rawValue)
                     let seconds = (elapsed - start).components.seconds
