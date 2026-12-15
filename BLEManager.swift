@@ -101,10 +101,11 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
     var lampReady: Bool { f001Ready && f002Ready }
     var resettingLamp: Bool { lampReady && !startupResetComplete }
 
-    func outputStatus(redOnFirstChannel: Bool) -> LampStatus? {
-        let f001On = appliedOutput[CBUUID(string: "F001")] == LampLevel.on.rawValue
-        let f002On = appliedOutput[CBUUID(string: "F002")] == LampLevel.on.rawValue
-        return switch (redOnFirstChannel ? f001On : f002On, redOnFirstChannel ? f002On : f001On) {
+    func outputStatus() -> LampStatus? {
+        // F002（IO7）为红灯，F001（IO8）为绿灯
+        let redOn = appliedOutput[CBUUID(string: "F002")] == LampLevel.on.rawValue
+        let greenOn = appliedOutput[CBUUID(string: "F001")] == LampLevel.on.rawValue
+        return switch (redOn, greenOn) {
         case (false, false): nil
         case (true, false): .idle
         case (false, true): .working
@@ -251,10 +252,10 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
     // MX-01P 模块的指令知识全部集中在这里：
     //   - 通道地址：F001（IO8）、F002（IO7）
     //   - 电平语义：共阳接法，0x00 点亮、0x01 熄灭（LampLevel）
-    //   - 通道映射：redOnFirstChannel 决定红色接在第一还是第二通道
+    //   - 固定接线：F002（IO7）为红灯，F001（IO8）为绿灯
     // 换模块时新写一个 LampModule 实现，本节逻辑不需要被复用。
 
-    func setLamp(_ command: LampCommand?, redOnFirstChannel: Bool) {
+    func setLamp(_ command: LampCommand?) {
         requestedOffConnection = false
         guard let command else {
             desiredOutput = nil
@@ -284,7 +285,8 @@ final class BLEManager: NSObject, ObservableObject, LampModule {
         waitingWrites = command == .mixed ? [CBUUID(string: "F001"), CBUUID(string: "F002")] : []
         let red = (command.red ? LampLevel.on : .off).rawValue
         let green = (command.green ? LampLevel.on : .off).rawValue
-        desiredOutput = redOnFirstChannel ? (red, green) : (green, red)
+        // target.0 写入 F001（绿灯），target.1 写入 F002（红灯）
+        desiredOutput = (green, red)
         restartAutomaticScanIfIdle()
         flushLamp()
     }

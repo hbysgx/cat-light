@@ -65,13 +65,13 @@ open build/cat-light.app
 
 每次连接先向 F001 和 F002 分别写入 `0x01` 关灯。不超过 5 秒的闪烁间隔保留连接。较长的熄灯间隔允许断开，并在下一次亮灯前约 3 秒发起连接，首次配对或灯效结束后，应用完成关灯并等待约 2 秒再断开。空闲时应用不会定时扫描或重连。通过「手动调试」连接的设备会保持连接，调试完成后可点击「断开」。
 
-默认 F001（IO8）接红色、F002（IO7）接绿色。可以在设置中互换红绿通道。点击三种状态可试灯，试灯和手动控制会暂停自动跟随，但跟随状态不保存：每次启动应用时，只要任一 Agent 已配置 Hook 就会自动恢复跟随。原来的单通道、双通道和循环控制仍可在「手动调试」中使用。「登录时启动」由系统登录项管理。
+固定 F002（IO7）接红色、F001（IO8）接绿色，不再提供红绿通道互换设置。点击三种状态可试灯，试灯和手动控制会暂停自动跟随，但跟随状态不保存：每次启动应用时，只要任一 Agent 已配置 Hook 就会自动恢复跟随。原来的单通道、双通道和循环控制仍可在「手动调试」中使用。「登录时启动」由系统登录项管理。
 
 ## 接入 Agent
 
 - **Orca 中的 Agent**：应用自动读取本机 Orca 会话状态，使用 Orca 已有的状态通道，包括 Orca 中运行的 Codex 和 Claude。状态在下一次轮询时更新，通常约 1–2 秒。
 - **独立运行的 Codex、Claude Code 和 Trae CN**：在「Agent Hooks」选择「配置 Hook」或「全部配置」，然后重开对应 Agent。Codex 如果提示 Hook 待信任，使用 `/hooks` 审核。Trae CN 还需在「设置 → Hooks」打开全局 Hook，并把运行方式改为「本地自动运行」，否则 Hook 命令不会执行或会在沙箱中无法写入会话状态。Trae CN 在工具审批、提问和文档审阅时显示「等待交互」。独立会话的输入请求和审批覆盖取决于客户端触发的 Hook 事件。
-- **豆包 PC**：在「Agent Hooks」点击豆包的「生成插件」（「全部配置」也会生成），再点击「显示插件包」，把 `cat-light-doubao.zip` 导入豆包的个人插件并启用，开始新一轮对话。这里只生成本地插件包，不会自动上传到账号，也不能检查豆包是否已启用。Hooks 仅适用于个人插件，不支持 ISV 或商店插件。插件包位于 `~/Library/Application Support/Agent Lamp/cat-light-doubao.zip`，源码位于同目录的 `doubao-plugin/`。Hook 程序随包提供，使用 `PLUGIN_ROOT` 定位，不依赖当前工作目录。接入 `UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop` 四个事件；主 Agent 的 `agent_id` 不会被误当成子 Agent，明确标记为非 `main_agent` 的事件会忽略。等待交互目前只识别已知的输入请求工具，不能保证覆盖豆包审批弹窗。客户端需允许 Hook 写入 `~/Library/Application Support/Agent Lamp`（权限配置中使用绝对路径），不要为此关闭全局沙箱。
+- **豆包 PC**：在「Agent Hooks」点击豆包的「生成插件」（「全部配置」也会生成），再点击「显示插件包」，把 `cat-light-doubao.zip` 导入豆包的个人插件并启用，开始新一轮对话。这里只生成本地插件包，不会自动上传到账号，也不能检查豆包是否已启用。Hooks 仅适用于个人插件，不支持 ISV 或商店插件。插件包位于 `~/Library/Application Support/Agent Lamp/cat-light-doubao.zip`，源码位于同目录的 `doubao-plugin/`。插件包内只包含一个 Shell 启动器，实际 Hook 程序位于 `~/Library/Application Support/Agent Lamp/agent-lamp-hook`（由 cat-light 安装）。豆包导入插件时会给包内文件加上隔离标记，macOS 会拦截带隔离标记的 ad-hoc 签名二进制并弹出「Apple 无法验证」提示，但允许运行 Shell 脚本，因此不要把二进制直接放进插件包。接入 `UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop` 四个事件；主 Agent 的 `agent_id` 不会被误当成子 Agent，明确标记为非 `main_agent` 的事件会忽略。等待交互目前只识别已知的输入请求工具，不能保证覆盖豆包审批弹窗。客户端需允许 Hook 写入 `~/Library/Application Support/Agent Lamp`（权限配置中使用绝对路径），不要为此关闭全局沙箱。
 - **移除豆包**：本机「删除 Hook」会清理本地条目、ZIP 和会话状态，但不会卸载豆包账号中已经导入的插件；请同时在豆包中停用或删除。更新 Hook 程序后需重新生成并导入插件包。生成的包包含当前构建架构的 macOS 程序，不适用于 Windows；跨 Intel / Apple Silicon 使用时请用 `./build.sh --release` 构建通用版本。
 - 「删除 Hook」和「全部移除」只删除 cat-light 写入的条目，并清除对应的本地会话状态。现有的用户配置和 Orca Hook 会保留。默认配置文件为 `~/.codex/hooks.json`、`~/.claude/settings.json` 和 `~/.trae-cn/hooks.json`；豆包配置位于生成的插件根目录内 `com.doubao/hooks/hooks.json`。
 - 独立 Agent Hook 只保存会话标识的摘要和运行状态。会话结束时清理对应记录。异常退出留下的状态在八小时后失效。

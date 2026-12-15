@@ -131,10 +131,10 @@ struct ControlView: View {
         Form {
             Section("状态") {
                 let local = model.followAgents ? monitor.status : model.preview
-                let status = lan.light == nil ? local : lan.light?.lampStatus
+                let currentStatus = lan.light == nil ? local : lan.light?.lampStatus
                 HStack {
-                    LampDot(status: status)
-                    Text(lan.light?.title ?? status?.title ?? (model.followAgents ? "等待状态来源" : "手动控制"))
+                    LampDot(status: currentStatus)
+                    Text(lan.light?.title ?? currentStatus?.title ?? (model.followAgents ? "等待状态来源" : "手动控制"))
                     if lan.light != nil {
                         Text("局域网直控")
                             .font(.caption)
@@ -145,15 +145,7 @@ struct ControlView: View {
                 }
                 HStack(spacing: 18) {
                     ForEach(LampStatus.allCases, id: \.self) { status in
-                        Button {
-                            model.test(status)
-                        } label: {
-                            HStack(spacing: 6) {
-                                LampDot(status: status, size: 7)
-                                Text(status.title)
-                            }
-                        }
-                        .help("试灯：\(status.title)")
+                        statusButton(status, isCurrent: status == currentStatus)
                     }
                     Spacer()
                     Text("试灯会暂停自动跟随")
@@ -240,11 +232,6 @@ struct ControlView: View {
                     }
                     .frame(height: CGFloat(min(ble.devices.count, 5)) * 34)
                 }
-                Picker("红灯通道", selection: $model.redOnF001) {
-                    Text("F001 · IO8").tag(true)
-                    Text("F002 · IO7").tag(false)
-                }
-                .pickerStyle(.segmented)
             }
 
             Section("常驻") {
@@ -261,6 +248,27 @@ struct ControlView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func statusButton(_ status: LampStatus, isCurrent: Bool) -> some View {
+        let button = Button {
+            model.test(status)
+        } label: {
+            HStack(spacing: 6) {
+                LampDot(status: status, size: 7)
+                Text(status.title)
+            }
+        }
+        .help("试灯：\(status.title)")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+
+        return Group {
+            if isCurrent {
+                button.buttonStyle(.borderedProminent)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
     }
 
     private func stageSettings(for status: LampStatus) -> some View {

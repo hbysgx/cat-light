@@ -148,6 +148,10 @@ import Foundation
         # Python's extraction does not restore Unix execute permissions.
         embedded = extracted / "com.doubao/hooks/scripts/agent-lamp-hook"
         embedded.chmod(0o700)
+        # The plugin ships a shell launcher, not the Mach-O helper: Doubao quarantines
+        # imported plugin files and Gatekeeper would block a quarantined ad-hoc binary.
+        assert embedded.read_bytes().startswith(b"#!/bin/sh"), "Plugin must ship a shell launcher"
+        assert b"Mach-O" not in embedded.read_bytes()[:4096]
         command = config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
         result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(dict(
             session_id="embedded-session", hook_event_name="UserPromptSubmit", **doubao,

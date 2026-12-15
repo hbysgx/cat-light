@@ -43,9 +43,9 @@ protocol LampModule: AnyObject, ObservableObject {
     /// 连接后的启动复位（先熄灯）是否完成
     var startupResetComplete: Bool { get }
     /// 当前实际输出的灯色（供桌面宠物等展示）；nil 表示未点亮
-    func outputStatus(redOnFirstChannel: Bool) -> LampStatus?
+    func outputStatus() -> LampStatus?
     /// 下发语义指令；nil 表示停止驱动（保持当前灯态，不再主动写入）
-    func setLamp(_ command: LampCommand?, redOnFirstChannel: Bool)
+    func setLamp(_ command: LampCommand?)
     /// 主动熄灯，闪烁间歇可保留当前连接。
     func turnLampOff(keepingConnection: Bool)
 }

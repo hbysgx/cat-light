@@ -90,7 +90,16 @@ struct HookConfiguration {
         if agent == .doubao {
             try files.createDirectory(at: HookStore.doubaoHelper.deletingLastPathComponent(),
                                       withIntermediateDirectories: true, attributes: attributes)
-            try data.write(to: HookStore.doubaoHelper, options: .atomic)
+            // Doubao marks imported plugin files as quarantined. macOS Gatekeeper blocks
+            // quarantined, ad-hoc-signed Mach-O binaries with an "unverified app" dialog,
+            // but still runs quarantined shell scripts. Ship a launcher that execs the
+            // helper cat-light installs outside the plugin folder instead.
+            let helper = HookStore.executable.path.replacingOccurrences(of: "'", with: "'\\''")
+            let launcher = """
+            #!/bin/sh
+            exec '\(helper)' "$@"
+            """
+            try Data(launcher.utf8).write(to: HookStore.doubaoHelper, options: .atomic)
             try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: HookStore.doubaoHelper.path)
             let manifest = HookStore.doubaoPlugin.appendingPathComponent("plugin.json")
             if !files.fileExists(atPath: manifest.path) {

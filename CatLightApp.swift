@@ -26,12 +26,6 @@ final class LampModel: ObservableObject {
             if lan.light != nil { lan.clearLight() } else { syncLamp() }
         }
     }
-    @Published var redOnF001 = !UserDefaults.standard.bool(forKey: "swapChannels") {
-        didSet {
-            UserDefaults.standard.set(!redOnF001, forKey: "swapChannels")
-            syncLamp()
-        }
-    }
     @Published var showDesktopPet = !UserDefaults.standard.bool(forKey: "hideDesktopWidget") {
         didSet { UserDefaults.standard.set(!showDesktopPet, forKey: "hideDesktopWidget") }
     }
@@ -151,7 +145,7 @@ final class LampModel: ObservableObject {
             if light == .off {
                 lamp.turnLampOff()
             } else {
-                lamp.setLamp(light.lampStatus.map(LampCommand.init), redOnFirstChannel: redOnF001)
+                lamp.setLamp(light.lampStatus.map(LampCommand.init))
             }
         } else if followAgents && hasStartedFollowing {
             if let status = monitor.status {
@@ -159,10 +153,10 @@ final class LampModel: ObservableObject {
             } else if automaticRun != nil {
                 updateAutomaticLamp()
             } else {
-                lamp.setLamp(nil, redOnFirstChannel: redOnF001)
+                lamp.setLamp(nil)
             }
         } else {
-            lamp.setLamp(preview.map(LampCommand.init), redOnFirstChannel: redOnF001)
+            lamp.setLamp(preview.map(LampCommand.init))
         }
     }
 
@@ -180,7 +174,7 @@ final class LampModel: ObservableObject {
         let step = timing.step(after: elapsed)
         var reconnectAt: Duration?
         if step.illuminated {
-            lamp.setLamp(step.command ?? LampCommand(status: run.status), redOnFirstChannel: redOnF001)
+            lamp.setLamp(step.command ?? LampCommand(status: run.status))
         } else {
             if !step.keepConnection, let next = step.nextChange,
                timing.step(after: next).illuminated {
@@ -305,8 +299,13 @@ final class CatLightApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTool
 
     private func updateMenuIcon(_ status: LampStatus?, title: String?) {
         guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: status == nil ? "lightbulb" : "lightbulb.fill", accessibilityDescription: "cat-light")
-        button.contentTintColor = status.map { NSColor($0.color) }
+        // 模板图像交给系统按菜单栏外观自动着色，与其他菜单栏图标保持一致；
+        // 点亮时用半透明填充区分状态，颜色仍跟随系统深浅外观。
+        let symbol = NSImage(systemSymbolName: status == nil ? "lightbulb" : "lightbulb.fill",
+                             accessibilityDescription: "cat-light")
+        symbol?.isTemplate = true
+        button.image = symbol
+        button.contentTintColor = nil
         button.toolTip = title ?? status?.title ?? "cat-light"
     }
 
